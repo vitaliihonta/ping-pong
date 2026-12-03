@@ -1,0 +1,39 @@
+# Node and Cloudflare
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+.env*
+!.env.example
+.npmrc
+*.tsbuildinfo
+
+# macOS and Xcode
+.DS_Store
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcarchive/
+*.ipa
+
+# Android and Gradle
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+keystore.properties
+key.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# Private keys, signing identities, and provisioning profiles
+.aws/
+*.key
+*.pem
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile

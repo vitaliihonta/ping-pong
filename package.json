@@ -1,0 +1,13 @@
+{
+  "name": "ping-pong",
+  "private": true,
+  "workspaces": ["apps/backend", "apps/web"],
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0"
+  },
+  "scripts": {
+    "dev": "npm run build && npm run dev --workspace @ping-pong/backend --",
+    "build": "npm run build --workspace @ping-pong/web",
+    "check": "npm run check --workspaces"
+  }
+}
