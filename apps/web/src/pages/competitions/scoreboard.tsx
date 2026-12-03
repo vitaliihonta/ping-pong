@@ -40,7 +40,14 @@ function GameClock({ game }: { game: CompetitionGame }) {
   const minutes = String(Math.floor(elapsed / 60)).padStart(2, "0");
   const seconds = String(elapsed % 60).padStart(2, "0");
   return (
-    <span className="uchiha-clock" role="timer" aria-label="Elapsed game time">
+    <span
+      className="uchiha-clock"
+      data-running={running}
+      role="timer"
+      aria-label={
+        running ? "Elapsed game time, running" : "Elapsed game time, stopped"
+      }
+    >
       {minutes}:{seconds}
     </span>
   );
@@ -120,6 +127,15 @@ function Scoreboard({
   const organize = playerId === competition.organizer.id;
   const canScore =
     organize && competition.status === "open" && game.status === "in_progress";
+  const totalPoints = game.players.reduce(
+    (total, player) => total + player.score,
+    0,
+  );
+  const reminderInterval = game.target === 11 ? 2 : 5;
+  const switchHands =
+    game.status === "in_progress" &&
+    totalPoints > 0 &&
+    totalPoints % reminderInterval === 0;
   const retryAction =
     point.error &&
     (!(point.error instanceof ApiError) ||
@@ -135,7 +151,7 @@ function Scoreboard({
         <p className="text-lg font-semibold">
           First to {game.target} · Win by 2
         </p>
-        <StatusBadge status={game.status} />
+        {game.status !== "in_progress" && <StatusBadge status={game.status} />}
         <GameClock game={game} />
       </div>
       <div className="grid grid-cols-2 gap-3 sm:gap-6">
@@ -198,7 +214,7 @@ function Scoreboard({
           );
         })}
       </div>
-      <p role="status" className="wrap-anywhere font-semibold">
+      <div role="status" className="wrap-anywhere font-semibold">
         <span className={game.tied ? undefined : "sr-only"}>
           {gameResult(competition, game)}
         </span>
@@ -210,7 +226,12 @@ function Scoreboard({
             Saving point…
           </span>
         )}
-      </p>
+        {switchHands && (
+          <p className="rounded-md bg-[var(--uchiha-live)] px-3 py-2 text-center text-[var(--uchiha-live-text)]">
+            Switch hands
+          </p>
+        )}
+      </div>
       {point.error && (
         <RequestError
           error={point.error}
@@ -221,7 +242,7 @@ function Scoreboard({
         <div className="flex justify-center">
           <button
             type="button"
-            className="min-h-11 rounded-md border px-4"
+            className="action"
             disabled={point.isPending || abandon.isPending}
             onClick={() => confirmAbandon.current?.showModal()}
           >
@@ -298,7 +319,6 @@ export function CompetitionScoreboard({ playerId }: { playerId: string }) {
         const game = competition.games.find((item) => item.id === gameId);
         return (
           <>
-            <h1 className="text-2xl font-semibold">Scoreboard</h1>
             {game ? (
               <Scoreboard
                 key={game.id}

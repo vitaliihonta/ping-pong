@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -341,7 +342,6 @@ private fun EndCompetition(competition: Competition, busy: Boolean, end: () -> U
 internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
     val summary = model.competition?.summary ?: return
     TextButton(onClick = model::backToCompetition, enabled = !model.busy) { Text("Back to competition") }
-    Text("Scoreboard", style = MaterialTheme.typography.titleLarge)
     val game = model.competitionGame
     if (game == null) {
         Text("This game could not be found in the competition.")
@@ -359,10 +359,12 @@ internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
     }
 
     val scoreDescription = game.scores.joinToString(" to ") { it.points.toString() }
-    StatusBadge(game.status.badge, Modifier.semantics {
-        liveRegion = LiveRegionMode.Polite
-        contentDescription = "${game.status.badge.label}. ${summary.result(game)}. Score $scoreDescription."
-    })
+    if (game.status != CompetitionGameStatus.InProgress) {
+        StatusBadge(game.status.badge, Modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = "${game.status.badge.label}. ${summary.result(game)}. Score $scoreDescription."
+        })
+    }
     Text("First to ${game.target} · Win by 2", style = MaterialTheme.typography.titleMedium)
     GameClock(game)
     val largeText = LocalDensity.current.fontScale >= 1.4f
@@ -379,6 +381,18 @@ internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
             }
         }
     }
+    val totalPoints = game.scores.sumOf { it.points }
+    val reminderInterval = if (game.target == 11) 2 else 5
+    if (game.status == CompetitionGameStatus.InProgress && totalPoints > 0 && totalPoints % reminderInterval == 0L) {
+        Surface(
+            color = Color(UchihaTokens.live),
+            contentColor = Color(UchihaTokens.liveText),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Text("Switch hands", Modifier.padding(12.dp), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+    }
     if (game.tied) Text("Tied")
     if (model.savingPoint) Text("Saving point…")
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -386,7 +400,11 @@ internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
             Button(onClick = model::retryCompetitionPoint, enabled = !model.busy) { Text("Retry point") }
         }
         if (canScore) {
-            OutlinedButton(onClick = { confirmAbandon = true }, enabled = !model.busy) { Text("Abandon game") }
+            Button(
+                onClick = { confirmAbandon = true },
+                enabled = !model.busy,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) { Text("Abandon game") }
         }
         if (organizer && summary.isOpen && game.status == CompetitionGameStatus.Finished) {
             Button(onClick = model::rematchCompetitionGame, enabled = !model.busy) { Text("Rematch") }
@@ -429,16 +447,17 @@ private fun GameClock(game: CompetitionGame) {
     }
     val elapsed = ((stop - start).coerceAtLeast(0L)) / 1000
     val time = String.format(Locale.ROOT, "%02d:%02d", elapsed / 60, elapsed % 60)
-    SurfaceClock(time)
+    SurfaceClock(time, game.status == CompetitionGameStatus.InProgress)
 }
 
 @Composable
-private fun SurfaceClock(time: String) {
+private fun SurfaceClock(time: String, running: Boolean) {
+    val state = if (running) "running" else "stopped"
     Surface(
-        color = Color(UchihaTokens.abandoned),
-        contentColor = Color(UchihaTokens.abandonedText),
+        color = Color(if (running) UchihaTokens.live else UchihaTokens.abandoned),
+        contentColor = Color(if (running) UchihaTokens.liveText else UchihaTokens.abandonedText),
         shape = MaterialTheme.shapes.small,
-        modifier = Modifier.semantics { contentDescription = "Elapsed game time: $time" },
+        modifier = Modifier.semantics { contentDescription = "Elapsed game time, $state: $time" },
     ) {
         Text(time, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = UchihaTokens.typeTimer.sp, fontWeight = FontWeight.Bold)
     }

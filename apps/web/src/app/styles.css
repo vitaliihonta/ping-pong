@@ -219,6 +219,10 @@
   font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
+.uchiha-clock[data-running="true"] {
+  background: var(--uchiha-live);
+  color: var(--uchiha-live-text);
+}
 .uchiha-score-panel {
   display: flex;
   min-width: 0;
