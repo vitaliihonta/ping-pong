@@ -39,12 +39,12 @@ Any registered player SHALL be able to add a game to an open competition by sele
 
 ### Requirement: Start a rematch
 
-Any registered player SHALL be able to start a rematch from a finished game in an open competition. The backend SHALL create a new game in the same competition with the same players and point target, with both scores at zero. The web app SHALL offer a Rematch button on the finished game's scoreboard and open the new scoreboard on success.
+Any registered player SHALL be able to start a rematch from a finished game in an open competition. The backend SHALL create a new game in the same competition with the same players and point target, with both scores at zero. The web and Android phone apps SHALL offer a Rematch button on the finished game's scoreboard and open the new scoreboard on success.
 
 #### Scenario: Start a rematch from a finished game
 
 - **WHEN** a registered player selects Rematch from a finished game's scoreboard in an open competition
-- **THEN** the backend creates a new game with the original players and point target, preserves the finished result, and the web app opens the new scoreboard at 0–0
+- **THEN** the backend creates a new game with the original players and point target, preserves the finished result, and the client opens the new scoreboard at 0–0
 
 #### Scenario: The source game or competition is ineligible
 

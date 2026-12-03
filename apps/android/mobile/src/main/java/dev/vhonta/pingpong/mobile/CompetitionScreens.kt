@@ -287,6 +287,9 @@ internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
     if (organizer && model.canRetryPoint && !model.savingPoint) {
         Button(onClick = model::retryCompetitionPoint, enabled = !model.busy) { Text("Retry point") }
     }
+    if (summary.isOpen && game.status == CompetitionGameStatus.Finished) {
+        Button(onClick = model::rematchCompetitionGame, enabled = !model.busy) { Text("Rematch") }
+    }
     OutlinedButton(onClick = model::refreshCompetition, enabled = !model.busy) { Text("Refresh game") }
 }
 

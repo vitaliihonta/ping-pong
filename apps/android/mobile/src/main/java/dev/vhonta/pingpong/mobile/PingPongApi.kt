@@ -146,6 +146,10 @@ internal class PingPongApi(private val token: String) {
             .toCompetitionGame()
     }
 
+    fun rematch(id: String, gameId: String): CompetitionGame =
+        request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/rematch", JSONObject())
+            .toCompetitionGame()
+
     fun endCompetition(id: String): Competition =
         request("competitions/${Uri.encode(id)}/end", JSONObject()).toCompetition()
 

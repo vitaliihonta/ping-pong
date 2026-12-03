@@ -232,6 +232,20 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun rematchCompetitionGame() = runRequest {
+        val current = competition ?: return@runRequest
+        val source = competitionGame ?: return@runRequest
+        if (!current.summary.isOpen || source.status != CompetitionGameStatus.Finished) return@runRequest
+        val created = try {
+            call { rematch(current.summary.id, source.id) }
+        } catch (error: ApiFailure) {
+            if (error.status == 409) competition = call { competition(current.summary.id) }
+            throw error
+        }
+        competition = current.copy(games = current.games + created)
+        competitionGameId = created.id
+    }
+
     fun endCompetition() = runRequest {
         val id = competition?.summary?.id ?: return@runRequest
         competition = call { endCompetition(id) }

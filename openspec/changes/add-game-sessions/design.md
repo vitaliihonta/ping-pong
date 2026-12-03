@@ -46,7 +46,7 @@ Use the API's existing authentication and validation conventions. Return validat
 
 In `apps/web`, add Competitions to navigation and use React Router and TanStack Query for the competition list, detail, and scoreboard. In `apps/android/mobile`, add the equivalent Compose screens and use the existing native API client and model. Both clients use the registered player directory for the roster picker, then offer those players in game setup.
 
-On web, offer Rematch on the scoreboard for a finished game in an open competition. Navigate directly to the new scoreboard after creation.
+On web and Android, offer Rematch on the scoreboard for a finished game in an open competition. Navigate directly to the new scoreboard after creation.
 
 Keep the score and status prominent and show a labeled +1 control for each player when the organizer can score. While a point is pending, keep the saved score visible and prevent another scoring tap on that screen. Retry an ambiguous point response with the same action ID. After a conflict, refresh the competition and display its current state. On the competition detail screen, confirm closure and explain what will happen to unfinished games before sending the request.
 
