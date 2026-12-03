@@ -13,11 +13,11 @@
 
 ## 3. Uchiha design system and web
 
-- [ ] 3.1 Define the shared Uchiha token source and generate CSS and Kotlin outputs. Add a repository check that verifies both outputs match the source.
+- [x] 3.1 Define the shared Uchiha token source and generate CSS and Kotlin outputs. Add a repository check that verifies both outputs match the source.
 
-- [ ] 3.2 Apply the generated Uchiha tokens through Tailwind, app header, white cards, status badges, avatar fallback, score panel tints, and website branding. Verify the Uchiha treatment on desktop and iPhone-width layouts.
-- [ ] 3.3 Add photo selection and removal to the signed-in profile. Verify replacement, failed upload, and initials after removal.
-- [ ] 3.4 Open the scoreboard after game creation. Add the count-up timer, organizer abandonment confirmation, and winner halo with reduced-motion treatment. Verify tie, final point, abandoned state, reload, and rematch.
+- [x] 3.2 Apply the generated Uchiha tokens through Tailwind, app header, white cards, status badges, avatar fallback, score panel tints, and website branding. Verify the Uchiha treatment on desktop and iPhone-width layouts.
+- [x] 3.3 Add photo selection and removal to the signed-in profile. Verify replacement, failed upload, and initials after removal.
+- [x] 3.4 Open the scoreboard after game creation. Add the count-up timer, organizer abandonment confirmation, and winner halo with reduced-motion treatment. Verify tie, final point, abandoned state, reload, and rematch.
 
 ## 4. Android
 

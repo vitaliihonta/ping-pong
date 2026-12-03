@@ -9,11 +9,16 @@ export class ApiError extends Error {
 
 export async function request<T>(
   path: string,
-  options: { signal?: AbortSignal; body?: object } = {},
+  options: { signal?: AbortSignal; body?: object; photo?: Blob } = {},
 ): Promise<T> {
   const response = await fetch(`/api/${path}`, {
     redirect: "manual",
     ...(options.signal && { signal: options.signal }),
+    ...(options.photo && {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: options.photo,
+    }),
     ...(options.body && {
       method: "POST",
       headers: { "Content-Type": "application/json" },

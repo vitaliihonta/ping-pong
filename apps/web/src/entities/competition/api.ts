@@ -6,6 +6,8 @@ export type CompetitionGame = {
   id: string;
   competitionId: string;
   target: 11 | 21;
+  createdAt: string;
+  endedAt: string | null;
   players: { id: string; score: number }[];
   tied: boolean;
 } & (
@@ -92,4 +94,11 @@ export function gameResult(competition: Competition, game: CompetitionGame) {
     case "in_progress":
       return game.tied ? "Tied" : "In progress";
   }
+}
+
+export function abandonGame(id: string, gameId: string) {
+  return request<CompetitionGame>(
+    `${competitionGameHref(id, gameId).slice(1)}/abandon`,
+    { body: {} },
+  );
 }

@@ -8,8 +8,8 @@ import {
   createCompetition,
 } from "@/entities/competition/api";
 import { playersQuery } from "@/entities/player/api";
-import { Badge } from "@/shared/ui/badge";
 import { Loading, RequestError } from "@/shared/ui/request-state";
+import { StatusBadge } from "@/shared/ui/status-badge";
 
 function CreateCompetitionForm() {
   const players = useQuery(playersQuery);
@@ -137,13 +137,7 @@ export function CompetitionsPage() {
                   <span className="min-w-0 wrap-anywhere font-semibold">
                     {competition.name}
                   </span>
-                  <Badge
-                    variant={
-                      competition.status === "open" ? "default" : "secondary"
-                    }
-                  >
-                    {competition.status === "open" ? "Open" : "Ended"}
-                  </Badge>
+                  <StatusBadge status={competition.status} />
                 </div>
                 <p className="wrap-anywhere text-sm text-muted-foreground">
                   {competition.roster

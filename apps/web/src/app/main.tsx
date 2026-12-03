@@ -39,8 +39,18 @@ function ProductApp() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 pb-10 sm:px-8">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 border-b py-3">
-        <span className="text-xl font-bold tracking-tight">Ping Pong</span>
+      <header className="uchiha-header mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-b-xl px-4 py-3">
+        <NavLink
+          to="/competitions"
+          className="flex items-center gap-2 text-xl font-bold tracking-tight"
+        >
+          <img
+            src="/ping-pong.png"
+            className="size-8 rounded-lg ring-1 ring-white/40"
+            alt=""
+          />
+          Ping Pong
+        </NavLink>
         {me.data?.player && !me.isError && (
           <nav aria-label="Main" className="flex flex-wrap gap-1 sm:gap-2">
             <NavLink to="/competitions" className="nav-link">
@@ -70,7 +80,10 @@ function ProductApp() {
               path="/competitions/:id/games/:gameId"
               element={<CompetitionScoreboard playerId={me.data.player.id} />}
             />
-            <Route path="/players" element={<PlayersPage />} />
+            <Route
+              path="/players"
+              element={<PlayersPage profile={me.data.player} />}
+            />
             <Route path="*" element={<Navigate to="/competitions" replace />} />
           </Routes>
         )}
