@@ -72,6 +72,14 @@ private fun requestBytes(
 }
 
 internal data class Player(val id: String, val displayName: String, val avatarUrl: String? = null)
+
+internal enum class FriendshipStatus(val value: String) {
+    Incoming("incoming"),
+    Outgoing("outgoing"),
+    Friends("friends"),
+}
+
+internal data class Relationship(val playerId: String, val status: FriendshipStatus)
 internal data class Account(val email: String, val player: Player?)
 internal data class CompetitionSummary(
     val id: String,
@@ -122,6 +130,14 @@ internal class PingPongApi(private val token: String) {
     }
 
     fun players(): List<Player> = request("players").getJSONArray("players").objects { it.toPlayer() }
+
+    fun friendships(): List<Relationship> =
+        request("me/friendships").getJSONArray("relationships").objects { it.toRelationship() }
+
+    fun updateFriendship(playerId: String, accept: Boolean): Relationship {
+        val action = if (accept) "accept" else "request"
+        return request("me/friendships/${Uri.encode(playerId)}/$action", JSONObject()).toRelationship()
+    }
 
     fun competitions(): List<CompetitionSummary> =
         request("competitions").getJSONArray("competitions").objects { it.toCompetitionSummary() }
@@ -175,6 +191,11 @@ internal class PingPongApi(private val token: String) {
 }
 
 private val avatarPath = Regex("/api/players/[a-f0-9-]{36}/avatar/[a-f0-9-]{36}\\.webp")
+
+private fun JSONObject.toRelationship() = Relationship(
+    getString("playerId"),
+    FriendshipStatus.entries.first { it.value == getString("status") },
+)
 
 private fun JSONObject.toPlayer() = Player(
     getString("id"),

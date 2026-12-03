@@ -33,6 +33,8 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         private set
     var players by mutableStateOf<List<Player>?>(null)
         private set
+    var friendships by mutableStateOf<Map<String, FriendshipStatus>?>(null)
+        private set
     var page by mutableStateOf(Page.Competitions)
         private set
 
@@ -111,9 +113,17 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         this.page = page
         when (page) {
             Page.Competitions -> loadCompetitions()
-            Page.Players -> players = call { players() }
+            Page.Players -> {
+                players = call { players() }
+                friendships = call { friendships() }.associate { it.playerId to it.status }
+            }
             Page.CompetitionDetail, Page.Scoreboard -> Unit
         }
+    }
+
+    fun updateFriendship(playerId: String, accept: Boolean) = runRequest {
+        val relationship = call { updateFriendship(playerId, accept) }
+        friendships = friendships.orEmpty() + (relationship.playerId to relationship.status)
     }
 
     fun openCompetition(id: String) = runRequest {
@@ -288,6 +298,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                     avatarCache.evictAll()
                     account = null
                     players = null
+                    friendships = null
                     competitions = null
                     competition = null
                     competitionGameId = null

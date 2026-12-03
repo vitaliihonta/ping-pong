@@ -274,6 +274,8 @@ test("NestJS player and competition API persists and authorizes requests through
 
   await migrate(database, "0004_game_timing_and_avatars.sql");
 
+  await migrate(database, "0005_player_friendships.sql");
+
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("../apps/backend/dist/app.module.js");
   const { apiValidation } = await import("../apps/backend/dist/api-errors.js");
@@ -430,6 +432,7 @@ test("NestJS player and competition API persists and authorizes requests through
     status: 404,
   });
   await checkCompetitionApi(request, { alex, sam, pat, alexId, samId, patId });
+  await checkFriendshipApi(request, { alex, sam, pat, alexId, samId, patId });
   const sharp = (await import("sharp")).default;
   const image = await sharp({
     create: { width: 2, height: 2, channels: 3, background: "red" },
@@ -518,6 +521,63 @@ test("the private D1 batch validates requests and rolls back a failed batch", as
     [[], [{ id: 2 }]],
   );
 });
+
+async function checkFriendshipApi(
+  request,
+  { alex, sam, pat, alexId, samId, patId },
+) {
+  const path = "me/friendships";
+  const list = (email, status) => request(path, { email, status });
+  const send = (email, playerId, options) =>
+    request(`${path}/${playerId}/request`, { email, data: {}, ...options });
+  const accept = (email, playerId, options) =>
+    request(`${path}/${playerId}/accept`, { email, data: {}, ...options });
+
+  await list(undefined, 401);
+  await list("unregistered@example.com", 403);
+  await send(undefined, samId, { status: 401 });
+  await accept("unregistered@example.com", alexId, { status: 403 });
+  await send(alex, alexId.toUpperCase(), {
+    status: 400,
+    code: "INVALID_FRIEND_TARGET",
+  });
+  await send(alex, randomUUID(), { status: 404, code: "PLAYER_NOT_FOUND" });
+
+  const outgoing = { playerId: samId, status: "outgoing" };
+  const incoming = { playerId: alexId, status: "incoming" };
+  assert.deepEqual(await send(alex, samId), outgoing);
+  assert.deepEqual(await send(alex, samId), outgoing);
+  assert.deepEqual(await send(sam, alexId), incoming);
+  await accept(alex, samId, {
+    status: 403,
+    code: "NOT_FRIEND_REQUEST_RECIPIENT",
+  });
+  await accept(pat, alexId, { status: 404, code: "FRIEND_REQUEST_NOT_FOUND" });
+  assert.deepEqual(await list(alex), { relationships: [outgoing] });
+  assert.deepEqual(await list(sam), { relationships: [incoming] });
+  assert.deepEqual(await list(pat), { relationships: [] });
+
+  const accepted = { playerId: alexId, status: "friends" };
+  assert.deepEqual(
+    await Promise.all([accept(sam, alexId), accept(sam, alexId)]),
+    [accepted, accepted],
+  );
+  assert.deepEqual(await list(sam), { relationships: [accepted] });
+  assert.deepEqual(await list(alex), {
+    relationships: [{ playerId: samId, status: "friends" }],
+  });
+  assert.deepEqual(await send(alex, samId), {
+    playerId: samId,
+    status: "friends",
+  });
+
+  const crossed = await Promise.all([send(alex, patId), send(pat, alexId)]);
+  assert.deepEqual(crossed.map(({ status }) => status).sort(), [
+    "incoming",
+    "outgoing",
+  ]);
+  assert.deepEqual(await list(pat), { relationships: [crossed[1]] });
+}
 
 async function checkCompetitionApi(
   request,

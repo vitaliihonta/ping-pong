@@ -141,7 +141,22 @@ private fun Directory(model: PingPongModel, profile: Player) {
         Card(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlayerAvatar(model, player)
-                Text(player.displayName)
+                Text(player.displayName, Modifier.weight(1f))
+                val friendships = model.friendships
+                if (friendships != null && player.id != profile.id) {
+                    when (friendships[player.id]) {
+                        FriendshipStatus.Friends -> Text("Friends", style = MaterialTheme.typography.bodySmall)
+                        FriendshipStatus.Outgoing -> Text("Request sent", style = MaterialTheme.typography.bodySmall)
+                        FriendshipStatus.Incoming -> TextButton(
+                            onClick = { model.updateFriendship(player.id, accept = true) },
+                            enabled = !model.busy,
+                        ) { Text("Accept request") }
+                        null -> TextButton(
+                            onClick = { model.updateFriendship(player.id, accept = false) },
+                            enabled = !model.busy,
+                        ) { Text("Add friend") }
+                    }
+                }
             }
         }
     }
