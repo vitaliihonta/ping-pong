@@ -11,7 +11,14 @@ app.useGlobalPipes(apiValidation);
 const webRoot = new URL("../../web/dist/", import.meta.url);
 app.useStaticAssets(fileURLToPath(webRoot));
 const webIndex = fileURLToPath(new URL("index.html", webRoot));
-for (const path of ["/players", "/games", "/games/:id"]) {
+for (const path of [
+  "/players",
+  "/games",
+  "/games/:id",
+  "/competitions",
+  "/competitions/:id",
+  "/competitions/:id/games/:gameId",
+]) {
   app
     .getHttpAdapter()
     .get(

@@ -8,6 +8,7 @@ Players need a shared place to track a series of games and see the score as each
 
 - Add free-form competitions with at least two registered players and support multiple two-player games per competition. A competition type leaves room for future structured formats.
 - Let registered players add games to open competitions and choose a target of 11 or 21 points for each game.
+- Let registered players start rematches from finished games in open competitions.
 - Give organizers point-by-point scoring and an explicit end-competition action. The backend decides when scores are tied and when a player wins by two.
 - Preserve partial scores on abandoned games when the organizer ends a competition.
 

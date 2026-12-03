@@ -37,6 +37,20 @@ Any registered player SHALL be able to add a game to an open competition by sele
 - **WHEN** a caller supplies a duplicate player, a player outside the roster, or a target other than 11 or 21
 - **THEN** the backend rejects the request without creating a game
 
+### Requirement: Start a rematch
+
+Any registered player SHALL be able to start a rematch from a finished game in an open competition. The backend SHALL create a new game in the same competition with the same players and point target, with both scores at zero. The web app SHALL offer a Rematch button on the finished game's scoreboard and open the new scoreboard on success.
+
+#### Scenario: Start a rematch from a finished game
+
+- **WHEN** a registered player selects Rematch from a finished game's scoreboard in an open competition
+- **THEN** the backend creates a new game with the original players and point target, preserves the finished result, and the web app opens the new scoreboard at 0–0
+
+#### Scenario: The source game or competition is ineligible
+
+- **WHEN** a caller requests a rematch for a game outside the competition, a game that has no winner, or a game in an ended competition
+- **THEN** the backend rejects the request without creating a game
+
 ### Requirement: Record one point
 
 Only the competition organizer SHALL be able to award one point to a participating player in an in-progress game in an open competition. The backend SHALL record the increment and resulting game state atomically and apply a retried scoring action at most once.

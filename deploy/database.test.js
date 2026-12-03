@@ -575,7 +575,35 @@ async function checkCompetitionApi(
   }
 
   const finished11 = await finishAtDeuce(game11, 1);
+  const rematch = (game, options = {}) =>
+    request(`${options.path ?? competitionPath}/games/${game.id}/rematch`, {
+      email: pat,
+      data: {},
+      status: 201,
+      ...options,
+    });
+  await rematch(game21, { status: 409, code: "GAME_NOT_FINISHED" });
+  await rematch(finished11, { email: undefined, status: 401 });
+  const unrelated = await createCompetition([samId, patId], 201);
+  await rematch(finished11, {
+    path: `competitions/${unrelated.id}`,
+    status: 404,
+    code: "COMPETITION_GAME_NOT_FOUND",
+  });
   const finished21 = await finishAtDeuce(game21, 0);
+  const replay = await rematch(finished21, {
+    data: { firstPlayerId: patId, target: 11 },
+  });
+  assert.notEqual(replay.id, finished21.id);
+  assert.equal(replay.competitionId, competition.id);
+  assert.equal(replay.creatorId, patId);
+  assert.equal(replay.target, 21);
+  assert.equal(replay.status, "in_progress");
+  assert.equal(replay.winnerId, null);
+  assert.deepEqual(
+    replay.players,
+    finished21.players.map(({ id }) => ({ id, score: 0 })),
+  );
   const abandoned = await createGame(21);
   const partial = await point(abandoned, samId);
   const racing = await createGame(11);
@@ -594,6 +622,7 @@ async function checkCompetitionApi(
   const results = new Map(ended.games.map((game) => [game.id, game]));
   assert.deepEqual(results.get(game11.id), finished11);
   assert.deepEqual(results.get(game21.id), finished21);
+  assert.deepEqual(results.get(replay.id), { ...replay, status: "abandoned" });
   assert.deepEqual(results.get(abandoned.id), {
     ...partial,
     status: "abandoned",
@@ -603,5 +632,6 @@ async function checkCompetitionApi(
   assert.deepEqual(await end(), ended);
   assert.deepEqual(await request(competitionPath, { email: sam }), ended);
   await createGame(11, 409);
+  await rematch(finished21, { status: 409, code: "COMPETITION_ENDED" });
   await point(abandoned, samId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });
 }

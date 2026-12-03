@@ -12,10 +12,14 @@
 - [x] 2.3 Implement organizer-only scoring, tie and winner calculation, and point action deduplication. Exercise 11- and 21-point games through the D1-backed API, including equal scores, a one-point lead at the target, a winning two-point lead, unauthorized requests, replay, and mismatched action ID reuse.
 - [x] 2.4 Implement explicit organizer-only closure. Verify that it preserves finished games, abandons in-progress games with saved scores, and rejects new games and points afterward. Exercise overlapping scoring and closure requests and confirm that repeated closure preserves the original end time.
 
+- [x] 2.5 Add the rematch endpoint. Verify the copied players and target, original result, registration requirement, and rejection for ineligible source games and ended competitions.
+
 ## 3. Responsive web
 
-- [ ] 3.1 Add Competitions navigation, listing, roster creation, competition detail, and game setup. Verify that a registered player can select a roster, create a game, and see it in competition detail at a phone viewport.
-- [ ] 3.2 Add the scoreboard, organizer point controls, refresh, and closure confirmation. Verify the player view, pending and retry feedback, and the tied, won, and abandoned states.
+- [x] 3.1 Add Competitions navigation, listing, roster creation, competition detail, and game setup. Verify that a registered player can select a roster, create a game, and see it in competition detail at a phone viewport.
+- [x] 3.2 Add the scoreboard, organizer point controls, refresh, and closure confirmation. Verify the player view, pending and retry feedback, and the tied, won, and abandoned states.
+
+- [x] 3.3 Add the Rematch button to the finished scoreboard. Verify a registered player can open the new game at 0–0 at a phone viewport and that the button is absent during play and after competition closure.
 
 ## 4. Android phone
 

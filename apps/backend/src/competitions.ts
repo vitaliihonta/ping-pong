@@ -210,15 +210,62 @@ export class CompetitionsController {
       );
     }
 
+    return this.insertGame(id, creator.id, firstId, secondId, input.target);
+  }
+
+  @Post(":id/games/:gameId/rematch")
+  async rematch(
+    @Headers(identityHeader) identity: string | undefined,
+    @Param("id") id: string,
+    @Param("gameId") gameId: string,
+  ) {
+    const creator = await this.players.require(identity);
+    const [[competition], [game]] = await this.database.batch([
+      competitionQueries.find(id).compile(queries),
+      competitionQueries.game(id, gameId).compile(queries),
+    ]);
+    if (requireCompetition(competition).ended_at !== null) {
+      throw apiError(409, "COMPETITION_ENDED", "The competition has ended.");
+    }
+    if (!game) {
+      throw apiError(
+        404,
+        "COMPETITION_GAME_NOT_FOUND",
+        "The game does not exist in this competition.",
+      );
+    }
+    if (game.status !== "finished") {
+      throw apiError(
+        409,
+        "GAME_NOT_FINISHED",
+        "Finish the game before starting a rematch.",
+      );
+    }
+    return this.insertGame(
+      id,
+      creator.id,
+      game.first_player_id,
+      game.second_player_id,
+      game.target,
+    );
+  }
+
+  private async insertGame(
+    competitionId: string,
+    creatorId: string,
+    firstId: string,
+    secondId: string,
+    target: number,
+  ) {
     const [game] = await this.database.query(
       competitionQueries
         .createGame({
           id: randomUUID(),
-          competitionId: id,
-          creatorId: creator.id,
+          competitionId,
+          creatorId,
           firstId,
           secondId,
-          target: input.target,
+          target,
           createdAt: new Date().toISOString(),
         })
         .compile(queries),

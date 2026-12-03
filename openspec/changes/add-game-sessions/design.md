@@ -28,20 +28,25 @@ End-competition updates the competition and abandons its in-progress games in on
 
 ### Share one competition API contract
 
-| HTTP operation                                               | Contract                                                                                 |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| `GET /api/competitions`                                      | List open and ended competitions with roster and organizer summaries.                    |
-| `POST /api/competitions`                                     | Accept roster player IDs and return the new competition. The caller becomes organizer.   |
-| `GET /api/competitions/:competitionId`                       | Return the competition with its games, scores, states, and winners.                      |
-| `POST /api/competitions/:competitionId/games`                | Accept two roster player IDs and a target. Return the new game with both scores at zero. |
-| `POST /api/competitions/:competitionId/games/:gameId/points` | Accept a game participant ID and a point action ID. Return the authoritative game state. |
-| `POST /api/competitions/:competitionId/end`                  | Return the ended competition and its saved game results.                                 |
+| HTTP operation                                                | Contract                                                                                      |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET /api/competitions`                                       | List open and ended competitions with roster and organizer summaries.                         |
+| `POST /api/competitions`                                      | Accept roster player IDs and return the new competition. The caller becomes organizer.        |
+| `GET /api/competitions/:competitionId`                        | Return the competition with its games, scores, states, and winners.                           |
+| `POST /api/competitions/:competitionId/games`                 | Accept two roster player IDs and a target. Return the new game with both scores at zero.      |
+| `POST /api/competitions/:competitionId/games/:gameId/points`  | Accept a game participant ID and a point action ID. Return the authoritative game state.      |
+| `POST /api/competitions/:competitionId/games/:gameId/rematch` | Create a game using the finished game's saved players and target. Return the new game at 0–0. |
+| `POST /api/competitions/:competitionId/end`                   | Return the ended competition and its saved game results.                                      |
+
+Rematches use the existing game insert with an open-competition guard. NestJS reads the finished source game to obtain the players and target, and attributes the rematch to the caller. The source result is already final, and the insert rejects a competition that closes after the read.
 
 Use the API's existing authentication and validation conventions. Return validation errors for malformed requests, permission errors for unauthorized operations, a missing-resource response for unknown IDs or a game outside the requested competition, and a conflict for a mutation blocked by lifecycle state or mismatched action ID reuse.
 
 ### Put scorekeeping on a dedicated screen
 
 In `apps/web`, add Competitions to navigation and use React Router and TanStack Query for the competition list, detail, and scoreboard. In `apps/android/mobile`, add the equivalent Compose screens and use the existing native API client and model. Both clients use the registered player directory for the roster picker, then offer those players in game setup.
+
+On web, offer Rematch on the scoreboard for a finished game in an open competition. Navigate directly to the new scoreboard after creation.
 
 Keep the score and status prominent and show a labeled +1 control for each player when the organizer can score. While a point is pending, keep the saved score visible and prevent another scoring tap on that screen. Retry an ambiguous point response with the same action ID. After a conflict, refresh the competition and display its current state. On the competition detail screen, confirm closure and explain what will happen to unfinished games before sending the request.
 

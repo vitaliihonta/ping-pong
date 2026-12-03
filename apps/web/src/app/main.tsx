@@ -7,6 +7,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
 import { currentPlayerQuery } from "@/entities/player/api";
+import { CompetitionsPage } from "@/pages/competitions";
+import { CompetitionDetail } from "@/pages/competitions/detail";
+import { CompetitionScoreboard } from "@/pages/competitions/scoreboard";
 import { GameDetail, GamesPage } from "@/pages/games";
 import { PlayersPage } from "@/pages/players";
 import { Registration } from "@/pages/registration";
@@ -22,9 +25,12 @@ function App() {
       <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 border-b py-3">
         <span className="text-xl font-bold tracking-tight">Ping Pong</span>
         {me.data?.player && !me.isError && (
-          <nav aria-label="Main" className="flex gap-2">
+          <nav aria-label="Main" className="flex flex-wrap gap-1 sm:gap-2">
             <NavLink to="/games" className="nav-link">
               Games
+            </NavLink>
+            <NavLink to="/competitions" className="nav-link">
+              Competitions
             </NavLink>
             <NavLink to="/players" className="nav-link">
               Players
@@ -48,6 +54,15 @@ function App() {
             <Route
               path="/games/:id"
               element={<GameDetail playerId={me.data.player.id} />}
+            />
+            <Route path="/competitions" element={<CompetitionsPage />} />
+            <Route
+              path="/competitions/:id"
+              element={<CompetitionDetail playerId={me.data.player.id} />}
+            />
+            <Route
+              path="/competitions/:id/games/:gameId"
+              element={<CompetitionScoreboard playerId={me.data.player.id} />}
             />
             <Route path="/players" element={<PlayersPage />} />
             <Route path="*" element={<Navigate to="/games" replace />} />
