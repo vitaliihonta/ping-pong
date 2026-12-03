@@ -15,8 +15,8 @@
     "dev:web": "npm run dev -w @ping-pong/web --",
     "build": "npm run build --workspaces",
     "start": "npm run start -w @ping-pong/backend",
-    "check": "biome check . && npm run check --workspaces && node --test deploy/*.test.js",
-    "db:check": "npm run db:check -w @ping-pong/backend"
+    "check": "biome check . && npm run check --workspaces && npm test",
+    "test": "node --test deploy/*.test.js"
   },
   "type": "module",
   "packageManager": "npm@11.20.0",
@@ -24,6 +24,10 @@
     "@biomejs/biome": "2.6.4",
     "@types/node": "26.6.6",
     "concurrently": "^10.1.0",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "miniflare": "5.20261129.0-beta"
+  },
+  "dependencies": {
+    "kysely": "0.29.9"
   }
 }

@@ -6,8 +6,7 @@
     "build": "tsc -p tsconfig.json",
     "dev": "nest start --watch --path tsconfig.json --entryFile index",
     "start": "node --enable-source-maps dist/index.js",
-    "check": "tsc -p tsconfig.json --noEmit",
-    "db:check": "node src/db/check.ts"
+    "check": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@nestjs/common": "12.6.2",
@@ -16,12 +15,9 @@
     "class-transformer": "0.5.1",
     "class-validator": "0.15.1",
     "reflect-metadata": "0.2.2",
-    "rxjs": "7.8.2",
-    "kysely": "0.29.9",
-    "pg": "8.23.1"
+    "rxjs": "7.8.2"
   },
   "devDependencies": {
-    "@nestjs/cli": "12.0.15",
-    "@types/pg": "8.23.1"
+    "@nestjs/cli": "12.0.15"
   }
 }

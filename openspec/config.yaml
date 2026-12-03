@@ -8,7 +8,9 @@ context: |
   web dashboard share a NestJS HTTP API under /api. Use strict TypeScript on
   Node.js 26 with npm 11 workspaces, the NestJS Express adapter, and
   class-validator and class-transformer for request validation.
-  Use PostgreSQL with Kysely and node-postgres for queries and migrations.
+  Store application data in Cloudflare D1. Compile SQLite queries with Kysely
+  and execute them through the Worker's D1 binding. Keep D1 migrations in the
+  Worker deployment workspace.
   Use Apple Watch Connectivity for paired iPhone and Apple Watch communication,
   and the Wear OS Data Layer for paired Android phone and Wear OS communication.
 
@@ -17,11 +19,9 @@ context: |
   with Radix primitives. Follow Charger Health's Feature-Sliced Design layout.
 
   An optional pinned Nix shell can provide Node.js and npm for backend and web
-  development. Set up native SDKs and
-  simulators through Xcode and Android Studio. Use Docker Compose for local
-  PostgreSQL and Biome for linting and formatting.
-  Use Node's test runner with Testcontainers for integration tests that
-  depend on PostgreSQL.
+  development. Set up native SDKs and simulators through Xcode and Android
+  Studio. Use Biome for linting and formatting. Run D1 integration tests
+  against isolated local bindings with Node's test runner and Miniflare.
 
 rules:
   proposal:
@@ -30,6 +30,6 @@ rules:
     - Organize requirements by product capability. Name a platform in a requirement or scenario when its observable behavior differs.
   design:
     - Describe affected app boundaries and define any changed watch-to-phone or client-to-API contracts, including data ownership and failure handling.
-    - Map implementation changes to workspaces and native targets. For the backend migration, explain how to preserve client-facing behavior when replacing the Cloudflare Worker.
+    - Map implementation changes to workspaces and native targets. For persistence changes, describe how the Worker and NestJS API interact and how migrations are applied to D1.
   tasks:
     - Group implementation and verification by affected workspace or native target. Include an end-to-end check for changed cross-app flows.

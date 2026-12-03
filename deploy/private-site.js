@@ -1,3 +1,5 @@
+import { databaseHealth } from "./database.js";
+
 export async function fetchPrivateSite(request, env, ctx) {
   const ownerEmail = env.ACCESS_EMAIL?.trim().toLowerCase();
   const identity = ownerEmail && (await ctx.access?.getIdentity());
@@ -9,11 +11,10 @@ export async function fetchPrivateSite(request, env, ctx) {
     });
   }
 
-  const forwarded = new Request(request);
-  forwarded.headers.delete("Cf-Access-Jwt-Assertion");
-  forwarded.headers.delete("Cookie");
-
-  const response = await env.PING_PONG.getByName("app").fetch(forwarded);
+  const response =
+    new URL(request.url).pathname === "/api/db/health"
+      ? await databaseHealth(request, env.DB)
+      : await forwardToContainer(request, env);
   const headers = new Headers(response.headers);
 
   headers.set("Cache-Control", "private, no-store");
@@ -30,4 +31,11 @@ export async function fetchPrivateSite(request, env, ctx) {
     statusText: response.statusText,
     headers,
   });
+}
+
+function forwardToContainer(request, env) {
+  const forwarded = new Request(request);
+  forwarded.headers.delete("Cf-Access-Jwt-Assertion");
+  forwarded.headers.delete("Cookie");
+  return env.PING_PONG.getByName("app").fetch(forwarded);
 }

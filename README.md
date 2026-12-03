@@ -4,13 +4,13 @@ A scaffold for native phone and watch apps and a TypeScript backend and web dash
 
 | Path                  | Project                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------ |
-| `apps/backend`        | NestJS HTTP API with PostgreSQL and Kysely tooling                                   |
+| `apps/backend`        | NestJS HTTP API                                                                      |
 | `apps/web`            | React dashboard with Vite, React Router, TanStack Query, Tailwind CSS, and shadcn/ui |
 | `apps/apple`          | Xcode project with an iPhone app and an embedded watchOS companion, both in SwiftUI  |
 | `apps/android/mobile` | Android phone app in Kotlin and Jetpack Compose                                      |
 | `apps/android/wear`   | Wear OS companion for Galaxy Watch in Kotlin and Compose for Wear OS                 |
 
-Product requirements will define scoring, voice commands, watch-to-phone data transfer, authentication, and analytics. PostgreSQL migrations will live with the backend once the data model is defined. The phone and web dashboards will use the same API.
+Product requirements will define scoring, voice commands, watch-to-phone data transfer, authentication, and analytics. D1 migrations will live with the Worker once the data model is defined. The phone and web dashboards will use the same API.
 
 ## Backend and web
 
@@ -26,23 +26,22 @@ Open `http://localhost:5173` for the dashboard. Vite proxies `/api` to NestJS on
 
 To serve the built dashboard and API on the same origin, run `npm run build` followed by `npm start` and open `http://localhost:3000`.
 
-### Local PostgreSQL
+### Local D1 integration tests
 
-The health endpoint and dashboard run independently of PostgreSQL. With Docker running, start the database and verify the Kysely connection:
+Run `npm test` (also part of `npm run check`). Miniflare starts an isolated
+local D1 binding, and the tests send a Kysely-compiled query through it.
+The test database is discarded when the test ends. The suite needs no Docker
+daemon, Cloudflare account credentials, or remote database.
 
-```sh
-docker compose up -d --wait
-npm run db:check
-```
-
-The local database listens on `127.0.0.1:5433`. Set `DATABASE_URL` in your local environment to use a different connection. Run `docker compose down` to stop the service. Keep database credentials, Apple signing files, and Android keystores local. Use placeholders in any committed `.env.example`.
+`npm run dev` runs NestJS and Vite. The D1 check lives in the Worker and is
+exercised locally by the Miniflare suite.
 
 ## Private Cloudflare deployment
 
 The Worker serves as the entry point for the dashboard and API. It forwards
 requests to one NestJS container after Cloudflare Access authenticates the
 configured owner. The container sleeps after five idle minutes. The first
-deployment serves the dashboard and health API without a hosted database.
+deployment can serve the dashboard and NestJS health API before D1 is bound.
 
 1. Enable Workers Paid and Cloudflare Zero Trust in the target Cloudflare
    account. Start Docker and authenticate a current Wrangler CLI for that
@@ -54,10 +53,25 @@ deployment serves the dashboard and health API without a hosted database.
    exact owner email and remove any broader allow or bypass policies for the
    app. Keep preview URLs disabled.
 4. Run `npx wrangler@4.170.0 secret put ACCESS_EMAIL` and enter that same
-   email at the prompt.
+   email at the prompt. Keep it as a Worker secret in Cloudflare. Wrangler
+   checks for it on deploy.
 5. In a private browser window, check that the dashboard and `/api/health`
    prompt for Access sign-in. Sign in as the owner and confirm that the
    dashboard reports **API connected**.
+
+### Bind the production D1 database
+
+Create the database once in the same Cloudflare account as the Worker:
+
+```sh
+npx wrangler@4.170.0 d1 create ping-pong --binding DB --update-config
+```
+
+Check that `wrangler.jsonc` contains a `d1_databases` entry named `DB` with the
+database ID. Deploy with `npx wrangler@4.170.0 deploy`, then open
+`/api/db/health` on the deployed site after signing in. The endpoint should
+return `{"status":"ok"}`. The Worker executes that query through D1, and
+`/api/health` still checks the NestJS container.
 
 ## iPhone and Apple Watch
 

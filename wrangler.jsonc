@@ -4,19 +4,37 @@
   "compatibility_date": "2026-12-03",
   "workers_dev": true,
   "preview_urls": false,
+  "secrets": { "required": ["ACCESS_EMAIL"] },
   "containers": [
     {
       "class_name": "PingPong",
       "scheduling_policy": "durable_object",
       "images": {
-        "base": { "dockerfile": "./Dockerfile" }
+        "base": {
+          "dockerfile": "./Dockerfile"
+        }
       }
     }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "PING_PONG", "class_name": "PingPong" }]
+    "bindings": [
+      {
+        "name": "PING_PONG",
+        "class_name": "PingPong"
+      }
+    ]
   },
   "exports": {
-    "PingPong": { "type": "durable-object", "storage": "sqlite" }
-  }
+    "PingPong": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ping-pong",
+      "database_id": "11dc4347-25bf-48df-afa6-b190869a398b"
+    }
+  ]
 }
