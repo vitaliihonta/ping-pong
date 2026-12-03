@@ -14,8 +14,8 @@
 
 ## 3. Android phone
 
-- [ ] 3.1 Update competition request serialization, response parsing, and Compose screens to collect and display names and surface validation failures.
-- [ ] 3.2 Remove standalone game entry points, screens, and API calls. Open competitions from the signed-in home flow.
+- [x] 3.1 Update competition request serialization, response parsing, and Compose screens to collect and display names and surface validation failures.
+- [x] 3.2 Remove standalone game entry points, screens, and API calls. Open competitions from the signed-in home flow.
 
 ## 4. End-to-end verification
 

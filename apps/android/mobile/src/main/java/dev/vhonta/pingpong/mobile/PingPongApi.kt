@@ -57,18 +57,9 @@ internal fun requestJson(
 
 internal data class Player(val id: String, val displayName: String)
 internal data class Account(val email: String, val player: Player?)
-internal data class Scores(val creator: Long, val opponent: Long)
-internal data class Game(
-    val id: String,
-    val creator: Player,
-    val opponent: Player,
-    val startedAt: String,
-    val closedAt: String?,
-    val scores: Scores?,
-)
-
 internal data class CompetitionSummary(
     val id: String,
+    val name: String,
     val organizer: Player,
     val roster: List<Player>,
     val createdAt: String,
@@ -114,25 +105,15 @@ internal class PingPongApi(private val token: String) {
 
     fun players(): List<Player> = request("players").getJSONArray("players").objects { it.toPlayer() }
 
-    fun games(): List<Game> = request("games").getJSONArray("games").objects { it.toGame() }
-
-    fun game(id: String): Game = request("games/${Uri.encode(id)}").toGame()
-
-    fun start(opponentId: String): Game =
-        request("games", JSONObject().put("opponentPlayerId", opponentId)).toGame()
-
-    fun close(id: String, scores: Scores): Game {
-        val body = JSONObject().put("creatorScore", scores.creator).put("opponentScore", scores.opponent)
-        return request("games/${Uri.encode(id)}/close", body).toGame()
-    }
-
     fun competitions(): List<CompetitionSummary> =
         request("competitions").getJSONArray("competitions").objects { it.toCompetitionSummary() }
 
     fun competition(id: String): Competition = request("competitions/${Uri.encode(id)}").toCompetition()
 
-    fun createCompetition(playerIds: List<String>): Competition =
-        request("competitions", JSONObject().put("playerIds", JSONArray(playerIds))).toCompetition()
+    fun createCompetition(name: String, playerIds: List<String>): Competition {
+        val body = JSONObject().put("name", name).put("playerIds", JSONArray(playerIds))
+        return request("competitions", body).toCompetition()
+    }
 
     fun addCompetitionGame(id: String, setup: CompetitionGameSetup): CompetitionGame {
         val body = JSONObject().put("firstPlayerId", setup.firstPlayerId)
@@ -159,20 +140,12 @@ internal class PingPongApi(private val token: String) {
 
 private fun JSONObject.toPlayer() = Player(getString("id"), getString("displayName"))
 
-private fun JSONObject.toGame() = Game(
-    id = getString("id"),
-    creator = getJSONObject("creator").toPlayer(),
-    opponent = getJSONObject("opponent").toPlayer(),
-    startedAt = getString("startedAt"),
-    closedAt = if (isNull("closedAt")) null else getString("closedAt"),
-    scores = optJSONObject("finalScore")?.let { Scores(it.getLong("creator"), it.getLong("opponent")) },
-)
-
 private fun <T> JSONArray.objects(transform: (JSONObject) -> T): List<T> =
     List(length()) { transform(getJSONObject(it)) }
 
 private fun JSONObject.toCompetitionSummary() = CompetitionSummary(
     id = getString("id"),
+    name = getString("name"),
     organizer = getJSONObject("organizer").toPlayer(),
     roster = getJSONArray("roster").objects { it.toPlayer() },
     createdAt = getString("createdAt"),
