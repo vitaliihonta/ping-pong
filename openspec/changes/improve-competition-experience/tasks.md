@@ -2,7 +2,7 @@
 
 ## 1. Deployment and storage
 
-- [ ] 1.1 Configure a private R2 binding and container-only avatar intercept alongside the existing D1 gateway. Verify object operations against local bindings and rejection of public attempts to reach the intercept.
+- [ ] 1.1 Bind the private R2 bucket to the Worker and register the container-only avatar hostname with its gateway entrypoint. Verify binary GET, PUT, and DELETE through the intercept with container internet access disabled, and verify the gateway has no public route.
 - [ ] 1.2 Add versioned D1 migrations for nullable game end times and avatar references. Verify migration of existing rows, abandonment backfill, and preservation of historical scores and profiles.
 
 ## 2. NestJS API
@@ -11,15 +11,17 @@
 - [ ] 2.2 Add organizer-only game abandonment. Verify permission checks, game isolation, repeat requests, and races with scoring and competition closure.
 - [ ] 2.3 Add authenticated avatar upload, replacement, removal, and read operations, with validated normalized thumbnails and versioned references in profile, directory, and roster responses. Verify access, invalid images, concurrent edits, failure recovery, and orphan cleanup against local D1 and R2 bindings.
 
-## 3. Web
+## 3. Uchiha design system and web
 
-- [ ] 3.1 Apply shared Tailwind tokens, app header, white cards, status badges, avatar fallback, score panel tints, and website branding. Verify the Neutral treatment on desktop and iPhone-width layouts.
-- [ ] 3.2 Add photo selection and removal to the signed-in profile. Verify replacement, failed upload, and initials after removal.
-- [ ] 3.3 Open the scoreboard after game creation. Add the count-up timer, organizer abandonment confirmation, and winner halo with reduced-motion treatment. Verify tie, final point, abandoned state, reload, and rematch.
+- [ ] 3.1 Define the shared Uchiha token source and generate CSS and Kotlin outputs. Add a repository check that verifies both outputs match the source.
+
+- [ ] 3.2 Apply the generated Uchiha tokens through Tailwind, app header, white cards, status badges, avatar fallback, score panel tints, and website branding. Verify the Uchiha treatment on desktop and iPhone-width layouts.
+- [ ] 3.3 Add photo selection and removal to the signed-in profile. Verify replacement, failed upload, and initials after removal.
+- [ ] 3.4 Open the scoreboard after game creation. Add the count-up timer, organizer abandonment confirmation, and winner halo with reduced-motion treatment. Verify tie, final point, abandoned state, reload, and rematch.
 
 ## 4. Android
 
-- [ ] 4.1 Add Compose theme roles and apply the approved competition and scoreboard presentation, including photo display with initials fallback. Verify on a phone emulator at standard and larger text sizes.
+- [ ] 4.1 Map the generated Uchiha tokens into Compose theme and status roles and apply the approved competition and scoreboard presentation, including photo display with initials fallback. Verify on a phone emulator at standard and larger text sizes.
 - [ ] 4.2 Add profile photo selection and removal using the authenticated API. Verify saved avatars survive relaunch.
 - [ ] 4.3 Open the scoreboard after game creation and add timer, abandonment confirmation, and winner treatment. Verify scoring, rematch, and animations-disabled behavior on an emulator.
 - [ ] 4.4 Install mobile and Wear OS launcher assets. Verify icon masking and launch on both targets and confirm the existing pairing flow works.

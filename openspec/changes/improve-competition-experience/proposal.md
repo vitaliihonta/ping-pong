@@ -6,7 +6,7 @@ The approved prototype gives competition setup and live scoring a clearer visual
 
 ## What Changes
 
-- Apply the navy header, cool light panels, rose-red actions, Neutral paddle mark, and colorful status badges to the responsive web and Android phone competition flows.
+- Apply the Uchiha design system to the responsive web and Android phone competition flows. It uses a navy header, cool light panels, rose-red actions, the paddle mark, and colorful status badges.
 - Open the scoreboard after creating a game. Enlarge names, avatars, scores, and elapsed time. Dim the runner-up and leave a static spark halo around the winner's score after the celebration.
 - Persist game timing and let the organizer abandon one active game while preserving its score and the other games.
 - Let registered players upload, replace, and remove their own avatars. Keep private image files in R2 and their references in D1.
@@ -23,4 +23,4 @@ The approved prototype gives competition setup and live scoring a clearer visual
 
 ## Impact
 
-The web and Android phone apps gain updated visuals, profile photo controls, and new scoreboard behavior. The NestJS API gains avatar and abandon operations plus additive player and game fields. Deployment gains a private R2 binding and versioned D1 migrations. Wear OS gains launcher artwork with no change to the phone pairing contract.
+The web and Android phone apps gain updated visuals, profile photo controls, and new scoreboard behavior. The NestJS API gains avatar and abandon operations plus additive player and game fields. Deployment gains a Worker-owned private R2 binding, an internal gateway for the NestJS container, and versioned D1 migrations. One token source feeds the web and Android phone themes. Wear OS gains launcher artwork with no change to the phone pairing contract.
