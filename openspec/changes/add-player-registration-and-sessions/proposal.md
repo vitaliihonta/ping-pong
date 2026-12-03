@@ -25,6 +25,6 @@ Give the private friend group a way to register on mobile web and Android, play 
 ## Impact
 
 - The responsive React web app and Compose Android phone app use the shared NestJS API.
-- The Worker admits multiple approved identities and provides trusted identity and D1 access to the backend.
+- The Worker admits multiple approved identities and forwards the verified identity to the backend. NestJS owns persistence and calls the D1 REST API directly.
 - Deploy D1 migrations for player profiles and games.
 - Wear OS is outside the feature scope.

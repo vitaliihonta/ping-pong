@@ -1,5 +1,3 @@
-import { databaseHealth } from "./database.js";
-
 export async function fetchPrivateSite(request, env, ctx) {
   const identity = await ctx.access?.getIdentity();
   const email = identity?.email?.trim().toLowerCase();
@@ -11,10 +9,7 @@ export async function fetchPrivateSite(request, env, ctx) {
     });
   }
 
-  const response =
-    new URL(request.url).pathname === "/api/db/health"
-      ? await databaseHealth(request, env.DB)
-      : await forwardToContainer(request, env, email);
+  const response = await forwardToContainer(request, env, email);
   const headers = new Headers(response.headers);
 
   headers.set("Cache-Control", "private, no-store");
@@ -37,6 +32,7 @@ function forwardToContainer(request, env, email) {
   const forwarded = new Request(request);
   forwarded.headers.delete("Cf-Access-Jwt-Assertion");
   forwarded.headers.delete("Cookie");
+  forwarded.headers.delete("Authorization");
   forwarded.headers.set("X-Ping-Pong-Verified-Email", email);
   return env.PING_PONG.getByName("app").fetch(forwarded);
 }

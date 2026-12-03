@@ -8,9 +8,9 @@ context: |
   web dashboard share a NestJS HTTP API under /api. Use strict TypeScript on
   Node.js 26 with npm 11 workspaces, the NestJS Express adapter, and
   class-validator and class-transformer for request validation.
-  Store application data in Cloudflare D1. Compile SQLite queries with Kysely
-  and execute them through the Worker's D1 binding. Keep D1 migrations in the
-  Worker deployment workspace.
+  Store application data in Cloudflare D1. NestJS owns persistence, compiles
+  SQLite queries with Kysely, and executes them over the D1 HTTPS REST API.
+  Keep versioned D1 migrations in deploy/migrations.
   Use the Wear OS Data Layer for paired Android phone and Wear OS communication.
 
   Build the web dashboard with React 19, Vite, React Router in Declarative
@@ -28,6 +28,6 @@ rules:
     - Organize requirements by product capability. Name a platform in a requirement or scenario when its observable behavior differs.
   design:
     - Describe affected app boundaries and define any changed watch-to-phone or client-to-API contracts, including data ownership and failure handling.
-    - Map implementation changes to workspaces and native targets. For persistence changes, describe how the Worker and NestJS API interact and how migrations are applied to D1.
+    - Map implementation changes to workspaces and native targets. For persistence changes, describe how NestJS connects to D1, how credentials are configured, and how migrations are applied.
   tasks:
     - Group implementation and verification by affected workspace or native target. Include an end-to-end check for changed cross-app flows.

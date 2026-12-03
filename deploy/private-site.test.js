@@ -31,6 +31,7 @@ for (const email of [owner, tester]) {
       headers: {
         "Cf-Access-Jwt-Assertion": "assertion",
         Cookie: "CF_Authorization=session",
+        Authorization: "Bearer cloudflare-token",
         "X-Ping-Pong-Verified-Email": "forged@example.com",
       },
     });
@@ -48,6 +49,7 @@ for (const email of [owner, tester]) {
                   false,
                 );
                 assert.equal(forwarded.headers.has("Cookie"), false);
+                assert.equal(forwarded.headers.has("Authorization"), false);
                 assert.equal(
                   forwarded.headers.get("X-Ping-Pong-Verified-Email"),
                   email,

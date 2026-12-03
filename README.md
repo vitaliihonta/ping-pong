@@ -9,7 +9,7 @@ A scaffold for native Android phone and Wear OS apps and a TypeScript backend an
 | `apps/android/mobile` | Android phone app in Kotlin and Jetpack Compose                                      |
 | `apps/android/wear`   | Wear OS companion for Galaxy Watch in Kotlin and Compose for Wear OS                 |
 
-Product requirements will define scoring, voice commands, watch-to-phone data transfer, authentication, and analytics. D1 migrations will live with the Worker once the data model is defined. The phone and web dashboards will use the same API.
+Product requirements will define scoring, voice commands, watch-to-phone data transfer, authentication, and analytics. D1 migrations live in `deploy/migrations`. See [Architecture](ARCHITECTURE.md) for the backend persistence design. The phone and web dashboards will use the same API.
 
 ## Backend and web
 
@@ -27,13 +27,13 @@ To serve the built dashboard and API on the same origin, run `npm run build` fol
 
 ### Local D1 integration tests
 
-Run `npm test` (also part of `npm run check`). Miniflare starts an isolated
-local D1 binding, and the tests send a Kysely-compiled query through it.
-The test database is discarded when the test ends. The suite needs no Docker
-daemon, Cloudflare account credentials, or remote database.
+Run `npm test` (also part of `npm run check`). The suite executes
+backend-compiled SQL against isolated local D1 via a test double for the
+Cloudflare REST API. No remote credentials are needed.
 
-`npm run dev` runs NestJS and Vite. The D1 check lives in the Worker and is
-exercised locally by the Miniflare suite.
+For a local NestJS process to use live D1, set `D1_ACCOUNT_ID`,
+`D1_DATABASE_ID`, and `D1_API_TOKEN` in its environment. Without those
+settings, `/api/db/health` returns unavailable.
 
 ## Private Cloudflare deployment
 
@@ -41,11 +41,11 @@ The Worker serves as the entry point for the dashboard and API. It forwards
 requests to one NestJS container after Cloudflare Access authenticates the
 request and provides a verified email. The container sleeps after five idle
 minutes. The first deployment can serve the dashboard and NestJS health API
-before D1 is bound.
+before NestJS can connect to D1.
 
 1. Enable Workers Paid and Cloudflare Zero Trust in the target Cloudflare
    account. Start Docker and authenticate a current Wrangler CLI.
-2. Deploy from the project root with `npx wrangler@4.170.0 deploy`. The app
+2. Configure the D1 API token below, then deploy from the project root with `npx wrangler@4.170.0 deploy`. The app
    denies requests until they arrive with an Access email identity.
 3. Find the Worker hostname in **Domains**. In **Zero Trust → Access controls →
    Applications**, configure the Access application for that hostname. Use an
@@ -87,25 +87,22 @@ The staging Android debug APK completed browser sign-in and reached the API
 on a physical phone during the trial. The staged API returned an OAuth
 challenge when called without a token. The trial owner confirmed the staging authentication checks.
 
-### Bind the production D1 database
+### Configure D1 for the container
 
-Create the database once in the same Cloudflare account as the Worker:
+1. Confirm `D1_ACCOUNT_ID` and `D1_DATABASE_ID` in `wrangler.jsonc` match the
+   target account and database. Keep the Wrangler `DB` migration target set to
+   the same database ID.
+2. In Cloudflare, create an API token with **Account → D1 → Write**, scoped to
+   the target account. Store it as a Worker secret from a private terminal:
 
-```sh
-npx wrangler@4.170.0 d1 create ping-pong --binding DB --update-config
-```
-
-Check that `wrangler.jsonc` contains a `d1_databases` entry named `DB` with the
-database ID. Deploy with `npx wrangler@4.170.0 deploy`, then open
-`/api/db/health` on the deployed site after signing in. The endpoint should
-return `{"status":"ok"}`. The Worker executes that query through D1, and
-`/api/health` still checks the NestJS container.
-
-Apply schema migrations to local D1 with
-`npx wrangler@4.170.0 d1 migrations apply DB --local`. For a deployed
-environment, verify that `DB` points to that environment's database, then
-apply the same migrations with `npx wrangler@4.170.0 d1 migrations apply DB --remote`
-before deploying code that uses the new tables.
+   ```sh
+   npx wrangler@4.170.0 secret put D1_API_TOKEN
+   ```
+3. Before deploying a version that uses a new schema, run
+   `npx wrangler@4.170.0 d1 migrations apply DB --remote`. Use `--local`
+   instead for a local D1 database.
+4. After deploying, sign in and open `/api/db/health`. Expect
+   `{"status":"ok"}`. NestJS sends that query directly to D1 over HTTPS.
 
 ## Android and Galaxy Watch
 

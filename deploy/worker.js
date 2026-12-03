@@ -36,7 +36,12 @@ export class PingPong extends DurableObject {
       container.start({
         image: container.images.base,
         instance: "basic",
-        enableInternet: false,
+        enableInternet: true,
+        envVars: {
+          D1_ACCOUNT_ID: this.env.D1_ACCOUNT_ID ?? "",
+          D1_DATABASE_ID: this.env.D1_DATABASE_ID ?? "",
+          D1_API_TOKEN: this.env.D1_API_TOKEN ?? "",
+        },
       });
     }
     await container.setInactivityTimeout(IDLE_TIMEOUT_MS);

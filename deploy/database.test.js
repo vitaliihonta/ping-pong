@@ -2,11 +2,35 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Miniflare } from "miniflare";
-import { fetchPrivateSite } from "./private-site.js";
+import { executeD1 } from "../apps/backend/src/d1.ts";
+import { queriesFor } from "../apps/backend/src/queries.ts";
 
-const owner = "owner@example.com";
-const access = { access: { getIdentity: async () => ({ email: owner }) } };
-const url = "https://ping-pong.example.com/api/db/health";
+const env = {
+  D1_ACCOUNT_ID: "test-account",
+  D1_DATABASE_ID: "test-database",
+  D1_API_TOKEN: "test-token",
+};
+
+function executeLocally(database, query) {
+  return executeD1(query, env, async (url, options) => {
+    assert.equal(
+      url,
+      "https://api.cloudflare.com/client/v4/accounts/test-account/d1/database/test-database/query",
+    );
+    assert.equal(options.headers.Authorization, "Bearer test-token");
+    assert.equal(options.redirect, "error");
+    const { sql, params } = JSON.parse(options.body);
+    assert.ok(params.every((param) => typeof param === "string"));
+    const { results } = await database
+      .prepare(sql)
+      .bind(...params)
+      .all();
+    return Response.json({
+      success: true,
+      result: [{ success: true, results }],
+    });
+  });
+}
 
 async function openLocalDatabase(t) {
   const local = new Miniflare({
@@ -31,26 +55,29 @@ async function openLocalDatabase(t) {
   return local.getD1Database("DB");
 }
 
-test("the authenticated database endpoint executes a Kysely query against local D1", async (t) => {
-  const response = await fetchPrivateSite(
-    new Request(url),
-    { DB: await openLocalDatabase(t) },
-    access,
+test("backend sends compiled SQL to the D1 query API", async (t) => {
+  const rows = await executeLocally(
+    await openLocalDatabase(t),
+    queriesFor.health().compile(),
   );
-
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: "ok" });
-  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(Number(rows[0].ready), 1);
 });
 
-test("database health fails closed and reports a missing binding as unavailable", async () => {
-  const env = {};
-  const anonymous = await fetchPrivateSite(new Request(url), env, {});
-  assert.equal(anonymous.status, 403);
-
-  const missing = await fetchPrivateSite(new Request(url), env, access);
-  assert.equal(missing.status, 503);
-  assert.deepEqual(await missing.json(), { status: "unavailable" });
+test("backend rejects missing configuration and unsuccessful D1 queries", async () => {
+  const query = queriesFor.health().compile();
+  const unavailable = () =>
+    Promise.resolve(new Response(null, { status: 403 }));
+  await assert.rejects(executeD1(query, {}, unavailable), /not configured/);
+  await assert.rejects(executeD1(query, env, unavailable), /request failed/);
+  await assert.rejects(
+    executeD1(query, env, async () =>
+      Response.json({
+        success: true,
+        result: [{ success: false }],
+      }),
+    ),
+    /query failed/,
+  );
 });
 
 test("the migration enforces player identity and valid games", async (t) => {
@@ -66,6 +93,10 @@ test("the migration enforces player identity and valid games", async (t) => {
     await database.prepare(statement).run();
   }
 
+  await checkMigrationAndOperations(database);
+});
+
+async function checkMigrationAndOperations(database) {
   const creator = "3d13eb5e-2d38-4e51-86cd-47d1e4777a13";
   const opponent = "b685eafd-4fc7-445a-9231-eb70581f695d";
   const time = "2026-12-03T17:00:00Z";
@@ -95,16 +126,32 @@ test("the migration enforces player identity and valid games", async (t) => {
     database.prepare("UPDATE games SET creator_score = 11").run(),
     /CHECK/,
   );
-  await database
-    .prepare(
-      "UPDATE games SET creator_score = 11, opponent_score = 8, closed_at = ?",
-    )
-    .bind(time)
-    .run();
-  assert.equal(
-    await database
-      .prepare("SELECT opponent_score FROM games")
-      .first("opponent_score"),
-    8,
+  const query = (statement) => executeLocally(database, statement.compile());
+  const close = (creatorId, opponentScore) =>
+    query(
+      queriesFor.closeGame({
+        id: "game-1",
+        creatorId,
+        creatorScore: 11,
+        opponentScore,
+        closedAt: time,
+      }),
+    );
+
+  assert.deepEqual(await close(opponent, 8), []);
+  const rows = (
+    await Promise.all([close(creator, 8), close(creator, 9)])
+  ).flat();
+  assert.equal(rows.length, 1);
+  const stored = await query(queriesFor.findGame({ id: "game-1" }));
+  assert.deepEqual(
+    stored.map((row) => row.opponent_score),
+    [rows[0].opponent_score],
   );
-});
+
+  const players = await query(queriesFor.listPlayers());
+  assert.deepEqual(players.map(Object.keys), [
+    ["id", "display_name"],
+    ["id", "display_name"],
+  ]);
+}
