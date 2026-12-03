@@ -3,11 +3,25 @@ schema: spec-driven
 context: |
   Preserve the native iPhone and Apple Watch pairing in SwiftUI and the native
   Android phone and Wear OS pairing in Kotlin and Compose.
-  Phone apps and the React web dashboard share the TypeScript Cloudflare Worker
-  API under /api. Keep the web dashboard and API on the same origin, with the
-  Worker serving the built Vite assets.
-  Place Cloudflare D1 migrations in the backend workspace if a change introduces
-  D1 persistence.
+
+  Use the Charger Health stack as the target architecture. Phone apps and the
+  web dashboard share a NestJS HTTP API under /api. Use strict TypeScript on
+  Node.js 26 with npm 11 workspaces, the NestJS Express adapter, and
+  class-validator and class-transformer for request validation.
+  Use PostgreSQL with Kysely and node-postgres for queries and migrations.
+  Use Apple Watch Connectivity for paired iPhone and Apple Watch communication,
+  and the Wear OS Data Layer for paired Android phone and Wear OS communication.
+
+  Build the web dashboard with React 19, Vite, React Router in Declarative
+  Mode, and TanStack Query for server state. Use Tailwind CSS 4 and shadcn/ui
+  with Radix primitives. Follow Charger Health's Feature-Sliced Design layout.
+
+  An optional pinned Nix shell can provide Node.js and npm for backend and web
+  development. Set up native SDKs and
+  simulators through Xcode and Android Studio. Use Docker Compose for local
+  PostgreSQL and Biome for linting and formatting.
+  Use Node's test runner with Testcontainers for integration tests that
+  depend on PostgreSQL.
 
 rules:
   proposal:
@@ -16,6 +30,6 @@ rules:
     - Organize requirements by product capability. Name a platform in a requirement or scenario when its observable behavior differs.
   design:
     - Describe affected app boundaries and define any changed watch-to-phone or client-to-API contracts, including data ownership and failure handling.
-    - Map implementation changes to the existing workspaces and native targets.
+    - Map implementation changes to workspaces and native targets. For the backend migration, explain how to preserve client-facing behavior when replacing the Cloudflare Worker.
   tasks:
     - Group implementation and verification by affected workspace or native target. Include an end-to-end check for changed cross-app flows.
