@@ -1,0 +1,33 @@
+export async function fetchPrivateSite(request, env, ctx) {
+  const ownerEmail = env.ACCESS_EMAIL?.trim().toLowerCase();
+  const identity = ownerEmail && (await ctx.access?.getIdentity());
+
+  if (!identity || identity.email?.toLowerCase() !== ownerEmail) {
+    return new Response("Access required", {
+      status: 403,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  const forwarded = new Request(request);
+  forwarded.headers.delete("Cf-Access-Jwt-Assertion");
+  forwarded.headers.delete("Cookie");
+
+  const response = await env.PING_PONG.getByName("app").fetch(forwarded);
+  const headers = new Headers(response.headers);
+
+  headers.set("Cache-Control", "private, no-store");
+  headers.set(
+    "Content-Security-Policy",
+    "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+  );
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.delete("X-Powered-By");
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}

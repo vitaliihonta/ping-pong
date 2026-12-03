@@ -15,7 +15,7 @@
     "dev:web": "npm run dev -w @ping-pong/web --",
     "build": "npm run build --workspaces",
     "start": "npm run start -w @ping-pong/backend",
-    "check": "biome check . && npm run check --workspaces",
+    "check": "biome check . && npm run check --workspaces && node --test deploy/*.test.js",
     "db:check": "npm run db:check -w @ping-pong/backend"
   },
   "type": "module",
