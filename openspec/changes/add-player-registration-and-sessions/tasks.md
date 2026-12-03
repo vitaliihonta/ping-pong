@@ -15,8 +15,8 @@
 
 ## 3. Web
 
-- [ ] 3.1 Add registration, the directory, and game list and detail views. Verify the app routes a newly authenticated account to registration and loads both testers after registration.
-- [ ] 3.2 Add game creation and closure forms. Verify successful saves refresh the views and recoverable errors preserve the form input.
+- [x] 3.1 Add registration, the directory, and game list and detail views. Verify the app routes a newly authenticated account to registration and loads both testers after registration.
+- [x] 3.2 Add game creation and closure forms. Verify successful saves refresh the views and recoverable errors preserve the form input.
 
 - [ ] 3.3 Verify sign-in, registration, directory browsing, and game forms in Safari on iPhone. Check that controls and both score fields remain usable at phone widths with the on-screen keyboard open.
 

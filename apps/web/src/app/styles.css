@@ -118,3 +118,33 @@
     @apply bg-background text-foreground;
   }
 }
+
+@layer components {
+  .panel {
+    @apply rounded-xl border bg-card p-4 sm:p-5;
+  }
+
+  .nav-link {
+    @apply inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium hover:bg-secondary;
+  }
+
+  .nav-link[aria-current="page"] {
+    @apply bg-secondary underline underline-offset-4;
+  }
+
+  .field {
+    @apply grid min-w-0 content-start gap-1.5 text-sm font-medium;
+  }
+
+  .field :is(input, select) {
+    @apply min-h-11 w-full min-w-0 scroll-my-4 rounded-md border border-input bg-background px-3 py-2 text-base font-normal focus-visible:outline-2;
+  }
+
+  .field input[readonly] {
+    @apply bg-secondary;
+  }
+
+  .action {
+    @apply inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 py-2 text-center font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+}

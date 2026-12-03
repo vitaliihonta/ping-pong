@@ -8,6 +8,18 @@ import { AppModule } from "./app.module.ts";
 const app = await NestFactory.create<NestExpressApplication>(AppModule);
 app.setGlobalPrefix("api");
 app.useGlobalPipes(apiValidation);
-app.useStaticAssets(fileURLToPath(new URL("../../web/dist/", import.meta.url)));
+const webRoot = new URL("../../web/dist/", import.meta.url);
+app.useStaticAssets(fileURLToPath(webRoot));
+const webIndex = fileURLToPath(new URL("index.html", webRoot));
+for (const path of ["/players", "/games", "/games/:id"]) {
+  app
+    .getHttpAdapter()
+    .get(
+      path,
+      (_request: unknown, response: { sendFile(path: string): void }) => {
+        response.sendFile(webIndex);
+      },
+    );
+}
 app.enableShutdownHooks();
 await app.listen(Number(process.env.PORT ?? 3000));
