@@ -115,7 +115,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
             Page.Competitions -> loadCompetitions()
             Page.Players -> {
                 players = call { players() }
-                friendships = call { friendships() }.associate { it.playerId to it.status }
+                loadFriendships()
             }
             Page.CompetitionDetail, Page.Scoreboard -> Unit
         }
@@ -270,6 +270,11 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     private suspend fun loadCompetitions() {
         competitions = call { competitions() }
         players = call { players() }
+        loadFriendships()
+    }
+
+    private suspend fun loadFriendships() {
+        friendships = call { friendships() }.associate { it.playerId to it.status }
     }
 
     private suspend fun <T> call(operation: PingPongApi.() -> T): T {
