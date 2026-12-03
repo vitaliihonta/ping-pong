@@ -666,13 +666,23 @@ async function checkCompetitionApi(
   const finished11 = await finishAtDeuce(game11, 1);
   const rematch = (game, options = {}) =>
     request(`${options.path ?? competitionPath}/games/${game.id}/rematch`, {
-      email: pat,
+      email: alex,
       data: {},
       status: 201,
       ...options,
     });
   await rematch(game21, { status: 409, code: "GAME_NOT_FINISHED" });
   await rematch(finished11, { email: undefined, status: 401 });
+  const beforeDeniedRematch = await request(competitionPath, { email: alex });
+  await rematch(finished11, {
+    email: pat,
+    status: 403,
+    code: "NOT_COMPETITION_ORGANIZER",
+  });
+  assert.deepEqual(
+    await request(competitionPath, { email: alex }),
+    beforeDeniedRematch,
+  );
   const unrelated = await createCompetition([samId, patId], 201);
   await rematch(finished11, {
     path: `competitions/${unrelated.id}`,
@@ -685,7 +695,7 @@ async function checkCompetitionApi(
   });
   assert.notEqual(replay.id, finished21.id);
   assert.equal(replay.competitionId, competition.id);
-  assert.equal(replay.creatorId, patId);
+  assert.equal(replay.creatorId, alexId);
   assert.equal(replay.target, 21);
   assert.equal(replay.status, "in_progress");
   assert.equal(replay.winnerId, null);

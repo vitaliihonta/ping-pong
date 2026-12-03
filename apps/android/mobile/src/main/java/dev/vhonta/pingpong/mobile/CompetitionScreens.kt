@@ -383,7 +383,7 @@ internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
         if (canScore) {
             OutlinedButton(onClick = { confirmAbandon = true }, enabled = !model.busy) { Text("Abandon game") }
         }
-        if (summary.isOpen && game.status == CompetitionGameStatus.Finished) {
+        if (organizer && summary.isOpen && game.status == CompetitionGameStatus.Finished) {
             Button(onClick = model::rematchCompetitionGame, enabled = !model.busy) { Text("Rematch") }
         }
         OutlinedButton(onClick = model::refreshCompetition, enabled = !model.busy) { Text("Refresh game") }

@@ -234,12 +234,13 @@ export class CompetitionsController {
     @Param("id") id: string,
     @Param("gameId") gameId: string,
   ) {
-    const creator = await this.players.require(identity);
+    const organizer = await this.players.require(identity);
     const [[competition], [game]] = await this.database.batch([
       competitionQueries.find(id).compile(queries),
       competitionQueries.game(id, gameId).compile(queries),
     ]);
-    if (requireCompetition(competition).ended_at !== null) {
+    const savedCompetition = requireCompetition(competition);
+    if (savedCompetition.ended_at !== null) {
       throw apiError(409, "COMPETITION_ENDED", "The competition has ended.");
     }
     if (!game) {
@@ -249,6 +250,7 @@ export class CompetitionsController {
         "The game does not exist in this competition.",
       );
     }
+    requireOrganizer(savedCompetition, organizer.id);
     if (game.status !== "finished") {
       throw apiError(
         409,
@@ -258,7 +260,7 @@ export class CompetitionsController {
     }
     return this.insertGame(
       id,
-      creator.id,
+      organizer.id,
       game.first_player_id,
       game.second_player_id,
       game.target,

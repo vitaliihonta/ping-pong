@@ -264,23 +264,25 @@ function Scoreboard({
         </div>
       </dialog>
       {rematch.error && <RequestError error={rematch.error} />}
-      {competition.status === "open" && game.status === "finished" && (
-        <button
-          type="button"
-          className="action mx-auto flex"
-          disabled={rematch.isPending}
-          onClick={() => {
-            if (!rematch.isPending) {
-              rematch.mutate(undefined, {
-                onSuccess: (created) =>
-                  navigate(competitionGameHref(competition.id, created.id)),
-              });
-            }
-          }}
-        >
-          {rematch.isPending ? "Starting rematch…" : "Rematch"}
-        </button>
-      )}
+      {organize &&
+        competition.status === "open" &&
+        game.status === "finished" && (
+          <button
+            type="button"
+            className="action mx-auto flex"
+            disabled={rematch.isPending}
+            onClick={() => {
+              if (!rematch.isPending) {
+                rematch.mutate(undefined, {
+                  onSuccess: (created) =>
+                    navigate(competitionGameHref(competition.id, created.id)),
+                });
+              }
+            }}
+          >
+            {rematch.isPending ? "Starting rematch…" : "Rematch"}
+          </button>
+        )}
     </section>
   );
 }
