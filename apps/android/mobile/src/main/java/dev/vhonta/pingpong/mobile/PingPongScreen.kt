@@ -1,6 +1,10 @@
 package dev.vhonta.pingpong.mobile
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,25 +12,31 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
@@ -42,20 +52,30 @@ internal fun PingPongScreen(model: PingPongModel) {
     LaunchedEffect(page) { scroll.scrollTo(0) }
     BackHandler(enabled = page == PingPongModel.Page.CompetitionDetail) { model.show(PingPongModel.Page.Competitions) }
     BackHandler(enabled = page == PingPongModel.Page.Scoreboard) { model.backToCompetition() }
-    Scaffold { padding ->
+    Scaffold(
+        topBar = {
+            Surface(color = Color(UchihaTokens.header), contentColor = Color(UchihaTokens.headerText)) {
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Image(painterResource(R.drawable.ping_pong_mark), null, Modifier.size(32.dp))
+                        Text("Ping Pong", style = MaterialTheme.typography.headlineSmall)
+                    }
+                    if (profile != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val navColors = ButtonDefaults.textButtonColors(contentColor = Color(UchihaTokens.headerText))
+                            TextButton(onClick = { model.show(PingPongModel.Page.Competitions) }, enabled = !model.busy, colors = navColors) { Text("Competitions") }
+                            TextButton(onClick = { model.show(PingPongModel.Page.Players) }, enabled = !model.busy, colors = navColors) { Text("Players") }
+                        }
+                    }
+                }
+            }
+        },
+    ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).imePadding()
                 .verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Ping Pong", style = MaterialTheme.typography.headlineMedium)
-            if (profile != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { model.show(PingPongModel.Page.Competitions) }, enabled = !model.busy) { Text("Competitions") }
-                    TextButton(onClick = { model.show(PingPongModel.Page.Players) }, enabled = !model.busy) { Text("Players") }
-                }
-                HorizontalDivider()
-            }
             if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             model.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurface) }
             when {
@@ -67,7 +87,7 @@ internal fun PingPongScreen(model: PingPongModel) {
                     }
                 }
                 profile == null -> Registration(account.email, model.busy, model::register)
-                page == PingPongModel.Page.Players -> Directory(model)
+                page == PingPongModel.Page.Players -> Directory(model, profile)
                 page == PingPongModel.Page.Competitions -> Competitions(model)
                 page == PingPongModel.Page.CompetitionDetail -> CompetitionDetailScreen(model, profile)
                 page == PingPongModel.Page.Scoreboard -> CompetitionScoreboard(model, profile)
@@ -92,14 +112,37 @@ private fun Registration(email: String, busy: Boolean, register: (String) -> Uni
 }
 
 @Composable
-private fun Directory(model: PingPongModel) {
+private fun Directory(model: PingPongModel, profile: Player) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) model.saveAvatar(uri)
+    }
     Text("Players", style = MaterialTheme.typography.titleLarge)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayerAvatar(model, profile, 44.dp)
+                Text(profile.displayName, style = MaterialTheme.typography.titleMedium)
+            }
+            Button(
+                enabled = !model.busy,
+                onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            ) { Text("Choose profile photo") }
+            if (profile.avatarUrl != null) {
+                OutlinedButton(onClick = { model.saveAvatar(null) }, enabled = !model.busy) { Text("Remove photo") }
+            }
+        }
+    }
     OutlinedButton(
         onClick = { model.show(PingPongModel.Page.Players) },
         enabled = !model.busy,
     ) { Text("Refresh players") }
     model.players?.forEach { player ->
-        Card(Modifier.fillMaxWidth()) { Text(player.displayName, Modifier.padding(12.dp)) }
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayerAvatar(model, player)
+                Text(player.displayName)
+            }
+        }
     }
 }
 

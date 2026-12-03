@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.type.watch" />
 
-    <application android:label="Ping Pong" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+    <application android:icon="@mipmap/ping_pong_launcher" android:roundIcon="@mipmap/ping_pong_launcher" android:label="Ping Pong" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <meta-data android:name="com.google.android.wearable.standalone" android:value="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
