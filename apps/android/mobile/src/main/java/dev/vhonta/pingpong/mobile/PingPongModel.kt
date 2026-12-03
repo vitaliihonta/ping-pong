@@ -29,11 +29,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         private set
     var players by mutableStateOf<List<Player>?>(null)
         private set
-    var games by mutableStateOf<List<Game>?>(null)
-        private set
-    var game by mutableStateOf<Game?>(null)
-        private set
-    var page by mutableStateOf(Page.Games)
+    var page by mutableStateOf(Page.Competitions)
         private set
 
     var competitions by mutableStateOf<List<CompetitionSummary>?>(null)
@@ -45,7 +41,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     var savingPoint by mutableStateOf(false)
         private set
 
-    enum class Page { Games, Players, Detail, Competitions, CompetitionDetail, Scoreboard }
+    enum class Page { Competitions, Players, CompetitionDetail, Scoreboard }
 
     val competitionGame: CompetitionGame?
         get() = competition?.games?.find { it.id == competitionGameId }
@@ -65,7 +61,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         credential = credential ?: withContext(Dispatchers.IO) { store.load() }
         if (credential != null) {
             account = call { me() }
-            if (account?.player != null) loadGames()
+            if (account?.player != null) loadCompetitions()
         }
     }
 
@@ -97,61 +93,23 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                 oauth.exchange(code, attempt).also(store::save)
             }
             account = call { me() }
-            if (account?.player != null) loadGames()
+            if (account?.player != null) loadCompetitions()
         }
     }
 
     fun register(name: String) = runRequest {
         val email = account?.email ?: return@runRequest
         account = call { register(email, name.trim()) }
-        loadGames()
+        loadCompetitions()
     }
 
     fun show(page: Page) = runRequest {
         this.page = page
-        if (page == Page.Games) loadGames()
-        if (page == Page.Players) players = call { players() }
-        if (page == Page.Competitions) {
-            competitions = call { competitions() }
-            players = call { players() }
+        when (page) {
+            Page.Competitions -> loadCompetitions()
+            Page.Players -> players = call { players() }
+            Page.CompetitionDetail, Page.Scoreboard -> Unit
         }
-    }
-
-    fun openGame(id: String) = runRequest {
-        game = call { game(id) }
-        page = Page.Detail
-    }
-
-    fun refreshGame() {
-        game?.id?.let(::openGame)
-    }
-
-    fun startGame(opponentId: String) = runRequest {
-        game = call { start(opponentId) }
-        page = Page.Detail
-        loadGames()
-    }
-
-    fun closeGame(scores: Scores) = runRequest {
-        val id = game?.id ?: return@runRequest
-        game = try {
-            call { close(id, scores) }
-        } catch (error: Exception) {
-            if (error is CancellationException || (error is ApiFailure && error.requiresSignIn)) throw error
-            // A response can be lost after the database saves the score.
-            val saved = try {
-                call { game(id) }
-            } catch (refreshError: Exception) {
-                if (refreshError is CancellationException || (refreshError is ApiFailure && refreshError.requiresSignIn)) {
-                    throw refreshError
-                }
-                throw error
-            }
-            if (saved.scores == null) throw error
-            if (saved.scores != scores) message = "The game was closed with a different score."
-            saved
-        }
-        loadGames()
     }
 
     fun openCompetition(id: String) = runRequest {
@@ -160,8 +118,8 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         page = Page.CompetitionDetail
     }
 
-    fun createCompetition(playerIds: List<String>) = runRequest {
-        competition = call { createCompetition(playerIds) }
+    fun createCompetition(name: String, playerIds: List<String>) = runRequest {
+        competition = call { createCompetition(name, playerIds) }
         competitionGameId = null
         page = Page.CompetitionDetail
     }
@@ -251,8 +209,8 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         competition = call { endCompetition(id) }
     }
 
-    private suspend fun loadGames() {
-        games = call { games() }
+    private suspend fun loadCompetitions() {
+        competitions = call { competitions() }
         players = call { players() }
     }
 
@@ -280,14 +238,12 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                 if (error is ApiFailure && error.requiresSignIn) {
                     credential = null
                     account = null
-                    games = null
                     players = null
-                    game = null
                     competitions = null
                     competition = null
                     competitionGameId = null
                     unconfirmedPoints = emptyMap()
-                    page = Page.Games
+                    page = Page.Competitions
                     withContext(Dispatchers.IO) { store.clear() }
                     message = "Sign in again to continue."
                 } else {

@@ -126,6 +126,83 @@ test("the migration enforces player identity and valid games", async (t) => {
     database.prepare("UPDATE competition_games SET status = 'finished'").run(),
     /CHECK/,
   );
+  await database.batch([
+    database.prepare("UPDATE competition_games SET first_score = 1"),
+    database
+      .prepare(
+        "INSERT INTO competition_point_actions VALUES ('game', 'point', ?)",
+      )
+      .bind(first),
+    database
+      .prepare(
+        "INSERT INTO competitions (id, organizer_id, created_at, ended_at) VALUES ('ended', ?, 'now', 'later')",
+      )
+      .bind(first),
+    database
+      .prepare(
+        "INSERT INTO competition_roster VALUES ('ended', ?), ('ended', ?)",
+      )
+      .bind(first, second),
+    database
+      .prepare(
+        "INSERT INTO competition_games (id, competition_id, creator_id, first_player_id, second_player_id, target, created_at, first_score, status, winner_id) VALUES ('finished', 'ended', ?, ?, ?, 11, 'now', 11, 'finished', ?)",
+      )
+      .bind(first, first, second, first),
+  ]);
+
+  const snapshot = () =>
+    database
+      .batch([
+        database.prepare("SELECT * FROM players ORDER BY id"),
+        database.prepare(
+          "SELECT id, type, organizer_id, created_at, ended_at FROM competitions ORDER BY id",
+        ),
+        database.prepare(
+          "SELECT * FROM competition_roster ORDER BY competition_id, player_id",
+        ),
+        database.prepare("SELECT * FROM competition_games ORDER BY id"),
+        database.prepare(
+          "SELECT * FROM competition_point_actions ORDER BY game_id, action_id",
+        ),
+      ])
+      .then((rows) => rows.map(({ results }) => results));
+  const before = await snapshot();
+  await migrate(database, "0003_require_competition_for_games.sql");
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(
+    (
+      await database
+        .prepare("SELECT id, name FROM competitions ORDER BY id")
+        .all()
+    ).results,
+    [
+      { id: "competition", name: "Competition competition" },
+      { id: "ended", name: "Competition ended" },
+    ],
+  );
+  assert.deepEqual(
+    (await database.prepare("PRAGMA foreign_key_check").all()).results,
+    [],
+  );
+  await assert.rejects(
+    database.prepare("SELECT * FROM games").all(),
+    /no such table/,
+  );
+  await assert.rejects(
+    database
+      .prepare(
+        "INSERT INTO competitions (id, organizer_id, created_at) VALUES ('missing-name', ?, 'now')",
+      )
+      .bind(first)
+      .run(),
+    /Competition name is required/,
+  );
+  for (const name of ["", " \t\n", "\u00a0"]) {
+    await assert.rejects(
+      database.prepare("UPDATE competitions SET name = ?").bind(name).run(),
+      /Competition name is required/,
+    );
+  }
 });
 
 async function migrate(database, file = "0001_players_and_games.sql") {
@@ -133,12 +210,10 @@ async function migrate(database, file = "0001_players_and_games.sql") {
     new URL(`./migrations/${file}`, import.meta.url),
     "utf8",
   );
-  for (const statement of migration
-    .split(";")
-    .map((sql) => sql.trim())
-    .filter(Boolean)) {
-    await database.prepare(statement).run();
-  }
+  const statements = migration.trim().split(/\n\s*\n/);
+  await database.batch(
+    statements.map((statement) => database.prepare(statement)),
+  );
 }
 
 async function checkMigrationAndOperations(database) {
@@ -171,41 +246,29 @@ async function checkMigrationAndOperations(database) {
     database.prepare("UPDATE games SET creator_score = 11").run(),
     /CHECK/,
   );
-  const query = (statement) => executeLocally(database, statement.compile());
-  const close = (creatorId, opponentScore) =>
-    query(
-      queriesFor.closeGame({
-        id: "game-1",
-        creatorId,
-        creatorScore: 11,
-        opponentScore,
-        closedAt: time,
-      }),
-    );
-
-  assert.deepEqual(await close(opponent, 8), []);
-  const rows = (
-    await Promise.all([close(creator, 8), close(creator, 9)])
-  ).flat();
-  assert.equal(rows.length, 1);
-  const stored = await query(queriesFor.findGame({ id: "game-1" }));
-  assert.deepEqual(
-    stored.map((row) => row.opponent_score),
-    [rows[0].opponent_score],
+  await database
+    .prepare(
+      "UPDATE games SET creator_score = 11, opponent_score = 8, closed_at = ?",
+    )
+    .bind(time)
+    .run();
+  const players = await executeLocally(
+    database,
+    queriesFor.listPlayers().compile(),
   );
-
-  const players = await query(queriesFor.listPlayers());
   assert.deepEqual(players.map(Object.keys), [
     ["id", "display_name"],
     ["id", "display_name"],
   ]);
 }
 
-test("NestJS player and game API persists and authorizes requests through D1", async (t) => {
+test("NestJS player and competition API persists and authorizes requests through D1", async (t) => {
   const database = await openLocalDatabase(t);
   await migrate(database);
 
   await migrate(database, "0002_competitions.sql");
+
+  await migrate(database, "0003_require_competition_for_games.sql");
 
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("../apps/backend/dist/app.module.js");
@@ -278,7 +341,7 @@ test("NestJS player and game API persists and authorizes requests through D1", a
     player: null,
     email: alex,
   });
-  for (const path of ["players", "games", "games/missing"]) {
+  for (const path of ["players", "competitions", "competitions/missing"]) {
     await request(path, {
       email: alex,
       status: 403,
@@ -331,75 +394,17 @@ test("NestJS player and game API persists and authorizes requests through D1", a
     players: [creator, { id: patId, displayName: "Pat" }, opponent],
   });
 
-  const create = (data, status, code) =>
-    request("games", { email: alex, data, status, code });
-  await create({}, 400, "INVALID_INPUT");
-  await create({ opponentPlayerId: "invalid" }, 400, "INVALID_INPUT");
-  await create(
-    { opponentPlayerId: alexId.toUpperCase() },
-    400,
-    "INVALID_OPPONENT",
-  );
-  await create(
-    { opponentPlayerId: "00000000-0000-4000-8000-000000000000" },
-    404,
-    "OPPONENT_NOT_FOUND",
-  );
-  assert.deepEqual(await request("games", { email: pat }), { games: [] });
-
-  const game = await create(
-    { opponentPlayerId: samId, creatorPlayerId: patId },
-    201,
-  );
-  const path = `games/${game.id}`;
-  assert.deepEqual(game, {
-    id: game.id,
-    status: "open",
-    creator,
-    opponent,
-    startedAt: game.startedAt,
-    closedAt: null,
-    finalScore: null,
-  });
-  assert.ok(Number.isFinite(Date.parse(game.startedAt)));
-  assert.deepEqual(await request("games", { email: pat }), { games: [game] });
-  assert.deepEqual(await request(path, { email: pat }), game);
-  await request("games/missing", {
-    email: pat,
+  await request("games", { email: alex, status: 404 });
+  await request("games", {
+    email: alex,
+    data: { opponentPlayerId: samId },
     status: 404,
-    code: "GAME_NOT_FOUND",
   });
-
-  const scores = { creatorScore: 11, opponentScore: 0 };
-  const close = (email, data, status, code) =>
-    request(`${path}/close`, { email, data, status, code });
-  await close(sam, scores, 403, "NOT_GAME_CREATOR");
-  for (const invalid of [
-    {},
-    { creatorScore: 11 },
-    ...[-1, 1.5, "8", null, Number.MAX_SAFE_INTEGER + 1].map(
-      (opponentScore) => ({ creatorScore: 11, opponentScore }),
-    ),
-  ]) {
-    await close(alex, invalid, 400, "INVALID_INPUT");
-  }
-  assert.deepEqual(await request(path, { email: pat }), game);
-
-  const closed = await close(alex, scores);
-  assert.deepEqual(closed, {
-    ...game,
-    status: "closed",
-    closedAt: closed.closedAt,
-    finalScore: { creator: 11, opponent: 0 },
-  });
-  assert.ok(Date.parse(closed.closedAt) >= Date.parse(game.startedAt));
-  assert.deepEqual(await close(alex, scores), closed);
-  await close(alex, { ...scores, opponentScore: 8 }, 409, "SCORE_CONFLICT");
-  await close(pat, scores, 403, "NOT_GAME_CREATOR");
-  assert.deepEqual(await request(path, { email: pat }), closed);
-  const laterGame = await create({ opponentPlayerId: patId }, 201);
-  assert.deepEqual(await request("games", { email: sam }), {
-    games: [laterGame, closed],
+  await request("games/missing", { email: alex, status: 404 });
+  await request("games/missing/close", {
+    email: alex,
+    data: { creatorScore: 11, opponentScore: 0 },
+    status: 404,
   });
   await checkCompetitionApi(request, { alex, sam, pat, alexId, samId, patId });
 });
@@ -461,8 +466,26 @@ async function checkCompetitionApi(
   });
   await request("competitions/missing", { email: sam, status: 404 });
 
+  await request("competitions/missing/games", {
+    email: alex,
+    data: { firstPlayerId: alexId, secondPlayerId: samId, target: 11 },
+    status: 404,
+  });
+  for (const name of [undefined, null, 123, "", " \t\n\u00a0"]) {
+    await request("competitions", {
+      email: alex,
+      data: { name, playerIds: [alexId, samId] },
+      status: 400,
+      code: "INVALID_INPUT",
+    });
+  }
+
   const createCompetition = (playerIds, status) =>
-    request("competitions", { email: alex, data: { playerIds }, status });
+    request("competitions", {
+      email: alex,
+      data: { name: " Friday Doubles ", playerIds },
+      status,
+    });
   await createCompetition([alexId], 400);
   await createCompetition([alexId, alexId.toUpperCase()], 400);
   await createCompetition([alexId, unknown], 400);
@@ -473,6 +496,7 @@ async function checkCompetitionApi(
   const competition = await createCompetition([alexId, samId], 201);
   const competitionPath = `competitions/${competition.id}`;
   assert.equal(competition.status, "open");
+  assert.equal(competition.name, "Friday Doubles");
   assert.equal(competition.type, "free-form");
   assert.deepEqual(competition.roster, [
     { id: alexId, displayName: "Alex" },

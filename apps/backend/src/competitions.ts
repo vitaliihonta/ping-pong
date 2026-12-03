@@ -9,7 +9,15 @@ import {
   Param,
   Post,
 } from "@nestjs/common";
-import { ArrayMinSize, IsArray, IsIn, IsUUID } from "class-validator";
+import { Transform } from "class-transformer";
+import {
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsNotEmpty,
+  IsString,
+  IsUUID,
+} from "class-validator";
 import { apiError } from "./api-errors.ts";
 import {
   type CompetitionGameRow,
@@ -22,6 +30,11 @@ import { identityHeader, Players } from "./players.ts";
 import { queries } from "./queries.ts";
 
 class NewCompetition {
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @IsString({ message: "Enter a competition name." })
+  @IsNotEmpty({ message: "Enter a competition name." })
+  name!: string;
+
   @IsArray()
   @ArrayMinSize(2)
   @IsUUID("4", { each: true })
@@ -54,6 +67,7 @@ function publicPlayer(row: RosterRow) {
 function competitionView(row: CompetitionRow, roster: RosterRow[]) {
   return {
     id: row.id,
+    name: row.name,
     type: row.type,
     organizer: { id: row.organizer_id, displayName: row.organizer_name },
     roster: roster.map(publicPlayer),
@@ -169,7 +183,7 @@ export class CompetitionsController {
     const roster = JSON.stringify(playerIds);
     const [[created]] = await this.database.batch([
       competitionQueries
-        .create(id, organizer.id, new Date().toISOString(), roster)
+        .create(id, input.name, organizer.id, new Date().toISOString(), roster)
         .compile(queries),
       competitionQueries.addRoster(id, roster).compile(queries),
     ]);

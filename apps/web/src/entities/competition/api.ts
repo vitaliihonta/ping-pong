@@ -15,6 +15,7 @@ export type CompetitionGame = {
 
 type CompetitionSummary = {
   id: string;
+  name: string;
   type: "free-form";
   organizer: Player;
   roster: Player[];
@@ -46,8 +47,8 @@ export const competitionQuery = (id: string) =>
       request<Competition>(competitionPath(id), { signal }),
   });
 
-export function createCompetition(playerIds: string[]) {
-  return request<Competition>("competitions", { body: { playerIds } });
+export function createCompetition(body: { name: string; playerIds: string[] }) {
+  return request<Competition>("competitions", { body });
 }
 
 export function createCompetitionGame(
@@ -73,10 +74,6 @@ export function awardPoint(id: string, gameId: string, body: PointAction) {
 
 export function endCompetition(id: string) {
   return request<Competition>(`${competitionPath(id)}/end`, { body: {} });
-}
-
-export function competitionTitle(competition: CompetitionSummary) {
-  return `${competition.organizer.displayName}’s competition`;
 }
 
 export function displayName(competition: CompetitionSummary, playerId: string) {

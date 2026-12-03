@@ -5,7 +5,6 @@ import {
   competitionHref,
   competitionQuery,
   competitionsQuery,
-  competitionTitle,
   createCompetition,
 } from "@/entities/competition/api";
 import { playersQuery } from "@/entities/player/api";
@@ -14,6 +13,7 @@ import { Loading, RequestError } from "@/shared/ui/request-state";
 
 function CreateCompetitionForm() {
   const players = useQuery(playersQuery);
+  const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -35,8 +35,10 @@ function CreateCompetitionForm() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (selectedIds.length >= 2 && !create.isPending)
-      create.mutate(selectedIds);
+    const trimmedName = name.trim();
+    if (trimmedName && selectedIds.length >= 2 && !create.isPending) {
+      create.mutate({ name: trimmedName, playerIds: selectedIds });
+    }
   }
 
   return (
@@ -55,6 +57,16 @@ function CreateCompetitionForm() {
         </p>
       ) : (
         <>
+          <label className="grid gap-1 text-sm font-medium">
+            Competition name
+            <input
+              type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              disabled={create.isPending}
+              required
+            />
+          </label>
           <fieldset disabled={create.isPending}>
             <legend className="mb-1 text-sm font-medium">
               Choose at least two players
@@ -86,7 +98,9 @@ function CreateCompetitionForm() {
           <button
             type="submit"
             className="action sm:justify-self-start"
-            disabled={selectedIds.length < 2 || create.isPending}
+            disabled={
+              !name.trim() || selectedIds.length < 2 || create.isPending
+            }
           >
             {create.isPending ? "Creating…" : "Create competition"}
           </button>
@@ -121,7 +135,7 @@ export function CompetitionsPage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="min-w-0 wrap-anywhere font-semibold">
-                    {competitionTitle(competition)}
+                    {competition.name}
                   </span>
                   <Badge
                     variant={

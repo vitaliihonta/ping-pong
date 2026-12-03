@@ -13,7 +13,6 @@ import { APP_FILTER } from "@nestjs/core";
 import { ApiBadRequestFilter } from "./api-errors.ts";
 import { CompetitionsController } from "./competitions.ts";
 import { Database } from "./database.ts";
-import { GamesController } from "./games.ts";
 import { Players, PlayersController } from "./players.ts";
 
 @Controller("health")
@@ -54,7 +53,6 @@ class DatabaseHealthController {
     HealthController,
     DatabaseHealthController,
     PlayersController,
-    GamesController,
     CompetitionsController,
   ],
   providers: [

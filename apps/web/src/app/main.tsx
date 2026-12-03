@@ -10,7 +10,6 @@ import { currentPlayerQuery } from "@/entities/player/api";
 import { CompetitionsPage } from "@/pages/competitions";
 import { CompetitionDetail } from "@/pages/competitions/detail";
 import { CompetitionScoreboard } from "@/pages/competitions/scoreboard";
-import { GameDetail, GamesPage } from "@/pages/games";
 import { PlayersPage } from "@/pages/players";
 import { Registration } from "@/pages/registration";
 import { ApiError } from "@/shared/api/request";
@@ -26,9 +25,6 @@ function App() {
         <span className="text-xl font-bold tracking-tight">Ping Pong</span>
         {me.data?.player && !me.isError && (
           <nav aria-label="Main" className="flex flex-wrap gap-1 sm:gap-2">
-            <NavLink to="/games" className="nav-link">
-              Games
-            </NavLink>
             <NavLink to="/competitions" className="nav-link">
               Competitions
             </NavLink>
@@ -47,14 +43,6 @@ function App() {
           <Registration key={me.data.email} email={me.data.email} />
         ) : (
           <Routes>
-            <Route
-              path="/games"
-              element={<GamesPage playerId={me.data.player.id} />}
-            />
-            <Route
-              path="/games/:id"
-              element={<GameDetail playerId={me.data.player.id} />}
-            />
             <Route path="/competitions" element={<CompetitionsPage />} />
             <Route
               path="/competitions/:id"
@@ -65,7 +53,7 @@ function App() {
               element={<CompetitionScoreboard playerId={me.data.player.id} />}
             />
             <Route path="/players" element={<PlayersPage />} />
-            <Route path="*" element={<Navigate to="/games" replace />} />
+            <Route path="*" element={<Navigate to="/competitions" replace />} />
           </Routes>
         )}
       </main>

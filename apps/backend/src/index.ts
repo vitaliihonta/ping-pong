@@ -12,9 +12,8 @@ const webRoot = new URL("../../web/dist/", import.meta.url);
 app.useStaticAssets(fileURLToPath(webRoot));
 const webIndex = fileURLToPath(new URL("index.html", webRoot));
 for (const path of [
+  "/",
   "/players",
-  "/games",
-  "/games/:id",
   "/competitions",
   "/competitions/:id",
   "/competitions/:id/games/:gameId",
@@ -25,6 +24,16 @@ for (const path of [
       path,
       (_request: unknown, response: { sendFile(path: string): void }) => {
         response.sendFile(webIndex);
+      },
+    );
+}
+for (const path of ["/games", "/games/:id"]) {
+  app
+    .getHttpAdapter()
+    .get(
+      path,
+      (_request: unknown, response: { redirect(path: string): void }) => {
+        response.redirect("/competitions");
       },
     );
 }

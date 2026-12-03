@@ -14,6 +14,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,7 +37,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun Competitions(model: PingPongModel) {
     Text("Competitions", style = MaterialTheme.typography.titleLarge)
-    model.players?.let { CompetitionRosterForm(it, model.busy, model::createCompetition) }
+    model.players?.let { CreateCompetitionForm(it, model.busy, model::createCompetition) }
     OutlinedButton(
         onClick = { model.show(PingPongModel.Page.Competitions) },
         enabled = !model.busy,
@@ -50,7 +51,7 @@ internal fun Competitions(model: PingPongModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(competition.title, style = MaterialTheme.typography.titleMedium)
+                    Text(competition.name, style = MaterialTheme.typography.titleMedium)
                     Text(competition.roster.joinToString(", ") { it.displayName })
                     Text("${competition.statusLabel} · ${formatTime(competition.createdAt)}")
                 }
@@ -60,11 +61,12 @@ internal fun Competitions(model: PingPongModel) {
 }
 
 @Composable
-private fun CompetitionRosterForm(
+private fun CreateCompetitionForm(
     players: List<Player>,
     busy: Boolean,
-    create: (List<String>) -> Unit,
+    create: (String, List<String>) -> Unit,
 ) {
+    var name by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val roster = players.filter { it.id in selected }.map { it.id }
     Text("Create a competition", style = MaterialTheme.typography.titleMedium)
@@ -72,6 +74,14 @@ private fun CompetitionRosterForm(
         Text("At least two players must register to create a competition.")
         return
     }
+    OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        label = { Text("Competition name") },
+        singleLine = true,
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth(),
+    )
     Text("Choose at least two players")
     players.forEach { player ->
         val checked = player.id in selected
@@ -93,7 +103,10 @@ private fun CompetitionRosterForm(
             Text(player.displayName)
         }
     }
-    Button(onClick = { create(roster) }, enabled = !busy && roster.size >= 2) {
+    Button(
+        onClick = { create(name.trim(), roster) },
+        enabled = !busy && name.isNotBlank() && roster.size >= 2,
+    ) {
         Text("Create competition")
     }
 }
@@ -105,7 +118,7 @@ internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
     TextButton(onClick = { model.show(PingPongModel.Page.Competitions) }, enabled = !model.busy) {
         Text("Back to competitions")
     }
-    Text(summary.title, style = MaterialTheme.typography.titleLarge)
+    Text(summary.name, style = MaterialTheme.typography.titleLarge)
     Text(summary.statusLabel)
     Text("Roster", style = MaterialTheme.typography.titleMedium)
     summary.roster.forEach { player ->
@@ -293,7 +306,6 @@ internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
     OutlinedButton(onClick = model::refreshCompetition, enabled = !model.busy) { Text("Refresh game") }
 }
 
-private val CompetitionSummary.title: String get() = "${organizer.displayName}’s competition"
 private val CompetitionSummary.statusLabel: String get() = if (isOpen) "Open" else "Ended"
 
 private fun CompetitionSummary.playerName(id: String): String =
