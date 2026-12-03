@@ -4,7 +4,6 @@
   "compatibility_date": "2026-12-03",
   "workers_dev": true,
   "preview_urls": false,
-  "secrets": { "required": ["ACCESS_EMAIL"] },
   "containers": [
     {
       "class_name": "PingPong",

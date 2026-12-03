@@ -2,7 +2,7 @@
 
 ## Context
 
-The public Worker entry point currently checks a single Cloudflare Access email and forwards requests to a NestJS container. D1 is bound in the Worker. The web and Android clients have no player identity or game persistence today.
+The Worker uses the Cloudflare Access policy as the trial allowlist. It requires a verified email from the Access context before forwarding requests to the private NestJS container. D1 is bound in the Worker. The web and Android clients have no player identity or game persistence today.
 
 ## Goals / Non-Goals
 
@@ -12,7 +12,9 @@ Use one identity and data model across mobile web and native Android. Keep the W
 
 ### Private identity and native sign-in
 
-Keep an exact email allowlist for the trial and normalize the verified email consistently. Use one internal player ID per approved identity. The web app, including on iPhone, uses its same-origin authenticated browser session after Cloudflare Access verifies an emailed one-time PIN. For Android, first prove a system-browser sign-in flow against the deployed Access gate, with a short-lived, single-use, app-bound code exchange and revocable app credentials stored in Android Keystore-backed storage. The Worker must authenticate native API requests before forwarding them. If the current Access configuration cannot support the verified browser-to-app flow and native API access, resolve the API ingress and identity-provider configuration before building the Android screens. Preserve private access for both paths. The verified, normalized email is the sign-in identity and is stored privately on the player profile. The trial requires no phone number collection or SMS.
+Configure one self-hosted Cloudflare Access application for the web app and API, with an exact trial email allowlist and emailed one-time PIN sign-in. Safari uses the Access cookie for same-origin requests. Android uses Cloudflare Access Managed OAuth with the authorization code flow, S256 PKCE, and the RFC 8707 resource indicator. Open sign-in in the system browser and return through a registered Android redirect URI. Store the Cloudflare-issued bearer credential in Android Keystore-backed storage and reauthorize when it expires. Cloudflare validates the bearer token. The Worker consumes the verified Access identity and uses the same normalized email for both clients.
+
+Prove this on staging before implementing Android sign-in. Verify that the Access application can enable Managed OAuth, that the Android client can discover the endpoints and complete the redirect, and that authenticated bearer requests resolve to the same verified email as Safari at the Worker. Keep the staging hostname behind Access throughout the check. The verified email is stored privately on the player profile.
 
 The Worker replaces any client-provided internal identity header with verified identity before forwarding. NestJS trusts that context only on private Worker ingress. Local development uses a clearly isolated test identity fixture. Cookie-authenticated writes require same-origin request protection.
 
@@ -20,15 +22,15 @@ The Worker replaces any client-provided internal identity header with verified i
 
 NestJS owns registration and game authorization. Both clients use the same JSON API.
 
-| Endpoint | Request body | Success response |
-|---|---|---|
-| `GET /api/me` | None | `200` with `{"player": null, "email": "alex@example.com"}` before registration or `{"player": {"id": "3d13eb5e-2d38-4e51-86cd-47d1e4777a13", "displayName": "Alex", "email": "alex@example.com"}}` afterward |
-| `POST /api/players` | `{"displayName": "Alex", "email": "alex@example.com"}` | `201` with the same private player shape wrapped in `player`. Repeat registration returns the existing profile with `200`. |
-| `GET /api/players` | None | `200` with `{"players": [{"id": "3d13eb5e-2d38-4e51-86cd-47d1e4777a13", "displayName": "Alex"}]}` |
-| `POST /api/games` | `{"opponentPlayerId": "b685eafd-4fc7-445a-9231-eb70581f695d"}` | `201` with the open game |
-| `GET /api/games` | None | `200` with `{"games": [...]}` in newest-first order |
-| `GET /api/games/:id` | None | `200` with the game |
-| `POST /api/games/:id/close` | `{"creatorScore": 11, "opponentScore": 8}` | `200` with the closed game, including on an identical retry |
+| Endpoint                    | Request body                                                   | Success response                                                                                                                                                                                             |
+| --------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/me`               | None                                                           | `200` with `{"player": null, "email": "alex@example.com"}` before registration or `{"player": {"id": "3d13eb5e-2d38-4e51-86cd-47d1e4777a13", "displayName": "Alex", "email": "alex@example.com"}}` afterward |
+| `POST /api/players`         | `{"displayName": "Alex", "email": "alex@example.com"}`         | `201` with the same private player shape wrapped in `player`. Repeat registration returns the existing profile with `200`.                                                                                   |
+| `GET /api/players`          | None                                                           | `200` with `{"players": [{"id": "3d13eb5e-2d38-4e51-86cd-47d1e4777a13", "displayName": "Alex"}]}`                                                                                                            |
+| `POST /api/games`           | `{"opponentPlayerId": "b685eafd-4fc7-445a-9231-eb70581f695d"}` | `201` with the open game                                                                                                                                                                                     |
+| `GET /api/games`            | None                                                           | `200` with `{"games": [...]}` in newest-first order                                                                                                                                                          |
+| `GET /api/games/:id`        | None                                                           | `200` with the game                                                                                                                                                                                          |
+| `POST /api/games/:id/close` | `{"creatorScore": 11, "opponentScore": 8}`                     | `200` with the closed game, including on an identical retry                                                                                                                                                  |
 
 A closed game response contains:
 
@@ -36,8 +38,14 @@ A closed game response contains:
 {
   "id": "g1",
   "status": "closed",
-  "creator": { "id": "3d13eb5e-2d38-4e51-86cd-47d1e4777a13", "displayName": "Alex" },
-  "opponent": { "id": "b685eafd-4fc7-445a-9231-eb70581f695d", "displayName": "Sam" },
+  "creator": {
+    "id": "3d13eb5e-2d38-4e51-86cd-47d1e4777a13",
+    "displayName": "Alex"
+  },
+  "opponent": {
+    "id": "b685eafd-4fc7-445a-9231-eb70581f695d",
+    "displayName": "Sam"
+  },
   "startedAt": "2026-12-03T17:00:00Z",
   "closedAt": "2026-12-03T17:18:00Z",
   "finalScore": { "creator": 11, "opponent": 8 }
@@ -50,7 +58,6 @@ Open games have null values for `closedAt` and `finalScore`. Use `400` for inval
 
 - **Player** has a server-generated unique UUID v4, display name, private verified email unique after normalization, and registration time. Registration requires the submitted email to match the verified identity after normalization. A mismatch returns `403` with `EMAIL_MISMATCH`. Persist the verified value. Before registration, `GET /api/me` also returns the caller’s verified email in a top-level `email` field so the client can prefill the form. Only the player's own profile response includes that email.
 - **Game** has an ID, creator and opponent player IDs, start time, nullable closing time, and two nullable final scores. The creator and opponent are distinct registered players. A session will group games in a future change.
-- **Android credential** stores a token hash, authenticated identity, expiry, and revocation state. It can exist before player registration.
 
 
 Keep Kysely-compiled queries and D1 execution in the Worker deployment workspace. Add a private binding-backed bridge for the container to request named persistence operations from the Worker. Verify the bridge locally and in staging early. Expose no client-callable database transport. Use D1 uniqueness for registration and foreign keys for participant references. Keep both final scores and the closing timestamp on the game row and write them together with a conditional update that requires ownership and an open game.

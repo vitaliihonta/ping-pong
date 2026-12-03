@@ -39,24 +39,21 @@ exercised locally by the Miniflare suite.
 
 The Worker serves as the entry point for the dashboard and API. It forwards
 requests to one NestJS container after Cloudflare Access authenticates the
-configured owner. The container sleeps after five idle minutes. The first
-deployment can serve the dashboard and NestJS health API before D1 is bound.
+request and provides a verified email. The container sleeps after five idle
+minutes. The first deployment can serve the dashboard and NestJS health API
+before D1 is bound.
 
 1. Enable Workers Paid and Cloudflare Zero Trust in the target Cloudflare
-   account. Start Docker and authenticate a current Wrangler CLI for that
-   account.
+   account. Start Docker and authenticate a current Wrangler CLI.
 2. Deploy from the project root with `npx wrangler@4.170.0 deploy`. The app
-   denies all requests until Access and the owner email are configured.
-3. In the Worker's **Settings → Domains & Routes**, enable Cloudflare Access
-   on the production `workers.dev` URL. In the Access application, allow the
-   exact owner email and remove any broader allow or bypass policies for the
-   app. Keep preview URLs disabled.
-4. Run `npx wrangler@4.170.0 secret put ACCESS_EMAIL` and enter that same
-   email at the prompt. Keep it as a Worker secret in Cloudflare. Wrangler
-   checks for it on deploy.
-5. In a private browser window, check that the dashboard and `/api/health`
-   prompt for Access sign-in. Sign in as the owner and confirm that the
-   dashboard reports **API connected**.
+   denies requests until they arrive with an Access email identity.
+3. Find the Worker hostname in **Domains**. In **Zero Trust → Access controls →
+   Applications**, configure the Access application for that hostname. Use an
+   Allow policy with both exact email addresses and remove broader allow or
+   bypass policies. Keep preview URLs disabled.
+4. In separate private browser sessions, verify that each approved email can
+   sign in and the dashboard reports **API connected**. Confirm that an email
+   outside the Access policy is denied.
 
 ### Bind the production D1 database
 

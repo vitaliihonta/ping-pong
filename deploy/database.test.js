@@ -7,7 +7,7 @@ const owner = "owner@example.com";
 const access = { access: { getIdentity: async () => ({ email: owner }) } };
 const url = "https://ping-pong.example.com/api/db/health";
 
-test("the owner-only database endpoint executes a Kysely query against local D1", async (t) => {
+test("the authenticated database endpoint executes a Kysely query against local D1", async (t) => {
   const local = new Miniflare({
     workers: [
       {
@@ -30,7 +30,7 @@ test("the owner-only database endpoint executes a Kysely query against local D1"
 
   const response = await fetchPrivateSite(
     new Request(url),
-    { ACCESS_EMAIL: owner, DB: await local.getD1Database("DB") },
+    { DB: await local.getD1Database("DB") },
     access,
   );
 
@@ -40,7 +40,7 @@ test("the owner-only database endpoint executes a Kysely query against local D1"
 });
 
 test("database health fails closed and reports a missing binding as unavailable", async () => {
-  const env = { ACCESS_EMAIL: owner };
+  const env = {};
   const anonymous = await fetchPrivateSite(new Request(url), env, {});
   assert.equal(anonymous.status, 403);
 
