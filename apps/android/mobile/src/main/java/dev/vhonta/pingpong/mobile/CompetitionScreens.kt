@@ -162,6 +162,9 @@ internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
         Text(summary.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         StatusBadge(summary.badge)
     }
+    if (summary.isOpen) {
+        CompetitionGameForm(summary, model.busy, model::addCompetitionGame)
+    }
     Text("Roster", style = MaterialTheme.typography.titleMedium)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,9 +175,6 @@ internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
                 }
             }
         }
-    }
-    if (summary.isOpen) {
-        CompetitionGameForm(summary, model.busy, model::addCompetitionGame)
     }
     Text("Games", style = MaterialTheme.typography.titleMedium)
     if (competition.games.isEmpty()) Text("No games yet.")
@@ -213,28 +213,33 @@ private fun CompetitionGameForm(
     var firstId by rememberSaveable(summary.id) { mutableStateOf("") }
     var secondId by rememberSaveable(summary.id) { mutableStateOf("") }
     var target by rememberSaveable(summary.id) { mutableStateOf(11) }
-    val first = summary.roster.find { it.id == firstId }
-    val second = summary.roster.find { it.id == secondId }
+    val fixedPair = summary.roster.size == 2
+    val first = if (fixedPair) summary.roster[0] else summary.roster.find { it.id == firstId }
+    val second = if (fixedPair) summary.roster[1] else summary.roster.find { it.id == secondId }
     Card(Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(UchihaTokens.spaceLarge.dp),
             verticalArrangement = Arrangement.spacedBy(UchihaTokens.spaceSmall.dp),
         ) {
             Text("Add a game", style = MaterialTheme.typography.titleMedium)
-            CompetitionPicker(
-                label = "First player",
-                selection = first?.displayName.orEmpty(),
-                options = summary.roster.filterNot { it.id == secondId },
-                enabled = !busy,
-                select = { firstId = it.id },
-            )
-            CompetitionPicker(
-                label = "Second player",
-                selection = second?.displayName.orEmpty(),
-                options = summary.roster.filterNot { it.id == firstId },
-                enabled = !busy,
-                select = { secondId = it.id },
-            )
+            if (fixedPair) {
+                Text(summary.roster.joinToString(" vs ") { it.displayName })
+            } else {
+                CompetitionPicker(
+                    label = "First player",
+                    selection = first?.displayName.orEmpty(),
+                    options = summary.roster.filterNot { it.id == secondId },
+                    enabled = !busy,
+                    select = { firstId = it.id },
+                )
+                CompetitionPicker(
+                    label = "Second player",
+                    selection = second?.displayName.orEmpty(),
+                    options = summary.roster.filterNot { it.id == firstId },
+                    enabled = !busy,
+                    select = { secondId = it.id },
+                )
+            }
             Text("Play to", style = MaterialTheme.typography.labelLarge)
             val targets = listOf(11, 21)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
