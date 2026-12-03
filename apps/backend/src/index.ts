@@ -6,6 +6,7 @@ import { apiValidation } from "./api-errors.ts";
 import { AppModule } from "./app.module.ts";
 
 const app = await NestFactory.create<NestExpressApplication>(AppModule);
+app.useBodyParser("raw", { type: "application/octet-stream", limit: "5mb" });
 app.setGlobalPrefix("api");
 app.useGlobalPipes(apiValidation);
 const webRoot = new URL("../../web/dist/", import.meta.url);

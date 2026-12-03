@@ -5,7 +5,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 
 class MainActivity : ComponentActivity() {
@@ -28,7 +27,7 @@ class MainActivity : ComponentActivity() {
                     model.browserOpened(runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }.isSuccess)
                 }
             }
-            MaterialTheme { PingPongScreen(model) }
+            UchihaTheme { PingPongScreen(model) }
         }
     }
 

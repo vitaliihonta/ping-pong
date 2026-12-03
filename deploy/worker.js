@@ -1,4 +1,5 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { avatarHostname, fetchAvatar } from "./avatar-gateway.js";
 import { d1Hostname, fetchD1 } from "./d1-gateway.js";
 import { fetchPrivateSite } from "./private-site.js";
 
@@ -9,6 +10,12 @@ const STARTUP_TIMEOUT_MS = 25_000;
 export class D1Gateway extends WorkerEntrypoint {
   fetch(request) {
     return fetchD1(request, this.env.DB);
+  }
+}
+
+export class AvatarGateway extends WorkerEntrypoint {
+  fetch(request) {
+    return fetchAvatar(request, this.env.AVATARS);
   }
 }
 
@@ -42,6 +49,10 @@ export class PingPong extends DurableObject {
     await container.interceptOutboundHttp(
       d1Hostname,
       this.ctx.exports.D1Gateway,
+    );
+    await container.interceptOutboundHttp(
+      avatarHostname,
+      this.ctx.exports.AvatarGateway,
     );
     if (!container.running) {
       container.start({

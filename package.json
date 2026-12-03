@@ -15,7 +15,8 @@
     "dev:web": "npm run dev -w @ping-pong/web --",
     "build": "npm run build --workspaces",
     "start": "npm run start -w @ping-pong/backend",
-    "check": "biome check . && npm run check --workspaces && npm test",
+    "check:tokens": "node design/uchiha/generate.mjs --check",
+    "check": "npm run check:tokens && biome check . && npm run check --workspaces && npm test",
     "test": "npm run build -w @ping-pong/backend && node --test deploy/*.test.js"
   },
   "type": "module",

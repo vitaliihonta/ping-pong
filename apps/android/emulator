@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat <<'HELP'
+Usage: ./emulator setup                    Install SDK packages and create the AVD
+       ./emulator start                    Boot the AVD in the foreground
+       ./emulator install [browser.apk]    Build, install, and launch the phone app
+HELP
+}
+
+case "${1:-}" in
+    setup|start|install) ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+esac
+if [[ $# -gt 2 || ( $# -eq 2 && $1 != install ) ]]; then
+    usage >&2
+    exit 2
+fi
+
+fail() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+browser_apk="${2:-}"
+if [[ -n "$browser_apk" && "$browser_apk" != /* ]]; then
+    browser_apk="$PWD/$browser_apk"
+fi
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+avd=Ping_Pong_Dev_API_35
+image='system-images;android-35;default;arm64-v8a'
+
+[[ "$(uname -s):$(uname -m)" == Darwin:arm64 ]] ||
+    fail 'This setup supports Apple Silicon macOS.'
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/homebrew/share/android-commandlinetools}}"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+if [[ $1 != start && -z "${JAVA_HOME:-}" ]]; then
+    JAVA_HOME="$(/usr/libexec/java_home -v '17+' 2>/dev/null)" ||
+        fail 'Install JDK 17 or newer and set JAVA_HOME.'
+    export JAVA_HOME
+fi
+
+case "$1" in
+    setup)
+        tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+        [[ -x "$tools/sdkmanager" ]] ||
+            fail "Install Android command-line tools under $ANDROID_HOME/cmdline-tools/latest."
+        "$tools/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses
+        "$tools/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            platform-tools emulator 'platforms;android-36' 'build-tools;35.0.0' "$image"
+
+        config="${ANDROID_AVD_HOME:-${ANDROID_USER_HOME:-$HOME/.android}/avd}/$avd.avd/config.ini"
+        if [[ ! -f "$config" ]]; then
+            "$tools/avdmanager" create avd --name "$avd" --package "$image" --device pixel_6 <<< no
+        fi
+        sed -i '' '/^hw\.keyboard[[:space:]]*=/d' "$config"
+        printf 'hw.keyboard=yes\n' >> "$config"
+        ;;
+    start)
+        emulator="$ANDROID_HOME/emulator/emulator"
+        [[ -x "$emulator" ]] || fail 'Run ./emulator setup first.'
+        exec "$emulator" -avd "$avd" -no-snapshot-load -no-boot-anim -gpu auto
+        ;;
+    install)
+        adb="$ANDROID_HOME/platform-tools/adb"
+        [[ -x "$adb" ]] || fail 'Run ./emulator setup first.'
+        serial=''
+        while read -r candidate state _; do
+            [[ "$candidate" == emulator-* && "$state" == device ]] || continue
+            name="$("$adb" -s "$candidate" emu avd name | tr -d '\r' | head -n 1)"
+            if [[ "$name" == "$avd" ]]; then
+                serial="$candidate"
+                break
+            fi
+        done < <("$adb" devices)
+        [[ -n "$serial" ]] || fail "Start $avd with ./emulator start and wait for Android to boot."
+        boot_completed="$("$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r')"
+        [[ "$boot_completed" == 1 ]] || fail 'Wait for the Android home screen, then retry.'
+
+        if [[ $# -eq 2 ]]; then
+            "$adb" -s "$serial" install -r "$browser_apk"
+            "$adb" -s "$serial" shell cmd role add-role-holder --user 0 \
+                android.app.role.BROWSER org.mozilla.firefox
+        fi
+        ./gradlew :mobile:assembleDebug
+        "$adb" -s "$serial" install -r mobile/build/outputs/apk/debug/mobile-debug.apk
+        "$adb" -s "$serial" shell am start -n dev.vhonta.pingpong/dev.vhonta.pingpong.mobile.MainActivity
+        ;;
+esac

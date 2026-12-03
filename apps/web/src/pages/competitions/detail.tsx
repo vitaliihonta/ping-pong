@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import {
   type Competition,
   competitionGameHref,
@@ -11,11 +11,13 @@ import {
   endCompetition,
   gameResult,
 } from "@/entities/competition/api";
-import { Badge } from "@/shared/ui/badge";
+import { Avatar } from "@/entities/player/avatar";
 import { RequestError } from "@/shared/ui/request-state";
+import { StatusBadge } from "@/shared/ui/status-badge";
 import { CompetitionView } from "./view";
 
 function AddGameForm({ competition }: { competition: Competition }) {
+  const navigate = useNavigate();
   const [firstPlayerId, setFirstPlayer] = useState("");
   const [secondPlayerId, setSecondPlayer] = useState("");
   const [target, setTarget] = useState<11 | 21>(11);
@@ -28,10 +30,21 @@ function AddGameForm({ competition }: { competition: Competition }) {
         secondPlayerId,
         target,
       }),
-    onSuccess: () => {
-      setFirstPlayer("");
-      setSecondPlayer("");
-      return client.invalidateQueries({ queryKey });
+    onSuccess: async (created) => {
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<Competition>(
+        queryKey,
+        (current) =>
+          current && {
+            ...current,
+            games: [
+              ...current.games.filter((game) => game.id !== created.id),
+              created,
+            ],
+          },
+      );
+      navigate(competitionGameHref(competition.id, created.id));
+      void client.invalidateQueries({ queryKey });
     },
     onError: () => client.invalidateQueries({ queryKey }),
   });
@@ -197,18 +210,17 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
             <h1 className="min-w-0 wrap-anywhere text-2xl font-semibold">
               {competition.name}
             </h1>
-            <Badge
-              variant={competition.status === "open" ? "default" : "secondary"}
-            >
-              {competition.status === "open" ? "Open" : "Ended"}
-            </Badge>
+            <StatusBadge status={competition.status} />
           </div>
           <section aria-label="Roster" className="panel space-y-2">
             <h2 className="text-lg font-semibold">Roster</h2>
             <ul className="grid gap-1 sm:grid-cols-2">
               {competition.roster.map((player) => (
-                <li className="min-w-0 wrap-anywhere" key={player.id}>
-                  {player.displayName}
+                <li
+                  className="flex min-w-0 items-center gap-2 wrap-anywhere"
+                  key={player.id}
+                >
+                  <Avatar player={player} /> {player.displayName}
                   {player.id === competition.organizer.id && (
                     <span className="text-sm text-muted-foreground">
                       {" "}
@@ -236,12 +248,32 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
                     >
                       <span>
                         <span className="block wrap-anywhere font-semibold">
-                          {game.players
-                            .map(({ id }) => displayName(competition, id))
-                            .join(" vs ")}
+                          {game.players.map(({ id }) => {
+                            const player = competition.roster.find(
+                              (member) => member.id === id,
+                            );
+                            const name = displayName(competition, id);
+                            return (
+                              <span
+                                key={id}
+                                className="flex items-center gap-2 py-1"
+                              >
+                                <Avatar
+                                  player={player ?? { displayName: name }}
+                                />{" "}
+                                {name}
+                              </span>
+                            );
+                          })}
                         </span>
                         <span className="block wrap-anywhere text-sm text-muted-foreground">
-                          {gameResult(competition, game)} · To {game.target}
+                          <StatusBadge status={game.status} />{" "}
+                          <span className="ml-1">To {game.target}</span>
+                          {game.status === "finished" && (
+                            <span className="block">
+                              {gameResult(competition, game)}
+                            </span>
+                          )}
                         </span>
                       </span>
                       <span className="font-semibold tabular-nums">

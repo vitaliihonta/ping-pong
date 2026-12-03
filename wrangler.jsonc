@@ -29,6 +29,7 @@
       "storage": "sqlite"
     }
   },
+  "r2_buckets": [{ "binding": "AVATARS", "bucket_name": "ping-pong-avatars" }],
   "d1_databases": [
     {
       "binding": "DB",

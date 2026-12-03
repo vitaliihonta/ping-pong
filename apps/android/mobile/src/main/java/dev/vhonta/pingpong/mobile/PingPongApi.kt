@@ -23,6 +23,18 @@ internal fun requestJson(
     body: String? = null,
     bearer: String? = null,
 ): JSONObject {
+    val bytes = requestBytes(endpoint, contentType, body?.toByteArray(Charsets.UTF_8), bearer)
+    return JSONObject(bytes.toString(Charsets.UTF_8))
+}
+
+private fun requestBytes(
+    endpoint: String,
+    contentType: String? = null,
+    body: ByteArray? = null,
+    bearer: String? = null,
+    accept: String = "application/json",
+    responseLimit: Int = 0,
+): ByteArray {
     val url = URL(endpoint)
     check(url.protocol == "https") { "Requests must use HTTPS" }
     val connection = url.openConnection() as HttpURLConnection
@@ -30,13 +42,14 @@ internal fun requestJson(
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 10_000
         connection.readTimeout = 10_000
-        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("Accept", accept)
         if (bearer != null) connection.setRequestProperty("Authorization", "Bearer $bearer")
         if (body != null) {
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", contentType)
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            connection.setFixedLengthStreamingMode(body.size)
+            connection.outputStream.use { it.write(body) }
         }
         val status = connection.responseCode
         if (status !in 200..299) {
@@ -49,13 +62,16 @@ internal fun requestJson(
                 error?.optString("message")?.takeIf { it.isNotBlank() } ?: "Request failed (HTTP $status).",
             )
         }
-        return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        return connection.inputStream.use {
+            if (responseLimit == 0) it.readBytes()
+            else it.readLimited(responseLimit)
+        }
     } finally {
         connection.disconnect()
     }
 }
 
-internal data class Player(val id: String, val displayName: String)
+internal data class Player(val id: String, val displayName: String, val avatarUrl: String? = null)
 internal data class Account(val email: String, val player: Player?)
 internal data class CompetitionSummary(
     val id: String,
@@ -83,6 +99,8 @@ internal data class CompetitionGame(
     val tied: Boolean,
     val winnerId: String?,
     val scores: List<CompetitionScore>,
+    val createdAt: String,
+    val endedAt: String?,
 )
 
 internal data class CompetitionGameSetup(val firstPlayerId: String, val secondPlayerId: String, val target: Int)
@@ -131,6 +149,24 @@ internal class PingPongApi(private val token: String) {
         request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/rematch", JSONObject())
             .toCompetitionGame()
 
+    fun abandonGame(id: String, gameId: String): CompetitionGame =
+        request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/abandon", JSONObject())
+            .toCompetitionGame()
+
+    fun saveAvatar(photo: ByteArray?): Player {
+        val response = if (photo == null) request("me/avatar/remove", JSONObject())
+        else JSONObject(
+            requestBytes("$apiOrigin/api/me/avatar", "application/octet-stream", photo, token)
+                .toString(Charsets.UTF_8),
+        )
+        return response.getJSONObject("player").toPlayer()
+    }
+
+    fun avatar(path: String): ByteArray {
+        require(path.matches(avatarPath))
+        return requestBytes("$apiOrigin$path", bearer = token, accept = "image/webp", responseLimit = 256 * 1024)
+    }
+
     fun endCompetition(id: String): Competition =
         request("competitions/${Uri.encode(id)}/end", JSONObject()).toCompetition()
 
@@ -138,7 +174,13 @@ internal class PingPongApi(private val token: String) {
         requestJson("$apiOrigin/api/$path", "application/json", body?.toString(), token)
 }
 
-private fun JSONObject.toPlayer() = Player(getString("id"), getString("displayName"))
+private val avatarPath = Regex("/api/players/[a-f0-9-]{36}/avatar/[a-f0-9-]{36}\\.webp")
+
+private fun JSONObject.toPlayer() = Player(
+    getString("id"),
+    getString("displayName"),
+    optString("avatarUrl").takeIf { it.matches(avatarPath) },
+)
 
 private fun <T> JSONArray.objects(transform: (JSONObject) -> T): List<T> =
     List(length()) { transform(getJSONObject(it)) }
@@ -165,6 +207,19 @@ private fun JSONObject.toCompetitionGame(): CompetitionGame {
         status = CompetitionGameStatus.entries.first { it.wireValue == status },
         tied = getBoolean("tied"),
         winnerId = if (isNull("winnerId")) null else getString("winnerId"),
+        createdAt = optString("createdAt"),
+        endedAt = if (isNull("endedAt")) null else getString("endedAt"),
         scores = getJSONArray("players").objects { CompetitionScore(it.getString("id"), it.getLong("score")) },
     )
+}
+
+internal fun java.io.InputStream.readLimited(limit: Int): ByteArray {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) return output.toByteArray()
+        if (count > limit - output.size()) throw ApiFailure(413, "PHOTO_TOO_LARGE", "Choose a photo under 5 MB.")
+        output.write(buffer, 0, count)
+    }
 }

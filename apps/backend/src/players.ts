@@ -7,13 +7,16 @@ import {
   Headers,
   Inject,
   Injectable,
+  Param,
   Post,
   Res,
+  StreamableFile,
 } from "@nestjs/common";
 import { Transform } from "class-transformer";
 import { IsEmail, IsNotEmpty, IsString } from "class-validator";
 
 import { apiError } from "./api-errors.ts";
+import { avatarStorage, normalizeAvatar } from "./avatars.ts";
 import { Database } from "./database.ts";
 import { queriesFor } from "./queries.ts";
 
@@ -34,8 +37,18 @@ class Registration {
   email!: string;
 }
 
-export function publicPlayer(row: { id: string; display_name: string }) {
-  return { id: row.id, displayName: row.display_name };
+export function publicPlayer(row: {
+  id: string;
+  display_name: string;
+  avatar_key?: string | null | undefined;
+}) {
+  return {
+    id: row.id,
+    displayName: row.display_name,
+    avatarUrl: row.avatar_key
+      ? `/api/players/${row.id}/avatar/${row.avatar_key.split("/").at(-1)}`
+      : null,
+  };
 }
 
 function privatePlayer(
@@ -119,6 +132,101 @@ export class PlayersController {
     const email = verifiedEmail(identity);
     const player = await this.players.find(email);
     return player ? { player: privatePlayer(player) } : { player: null, email };
+  }
+
+  @Post("me/avatar")
+  async uploadAvatar(
+    @Headers(identityHeader) identity: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const player = await this.players.require(identity);
+    const bytes = await normalizeAvatar(body);
+    const key = `${player.id}/${randomUUID()}.webp`;
+    await this.database.query(
+      queriesFor
+        .queueAvatar(key, new Date(Date.now() + 60 * 60 * 1000).toISOString())
+        .compile(),
+    );
+    await avatarStorage(key, "PUT", bytes);
+    return this.updateAvatar(player, key);
+  }
+
+  @Post("me/avatar/remove")
+  async removeAvatar(@Headers(identityHeader) identity: string | undefined) {
+    return this.updateAvatar(await this.players.require(identity), null);
+  }
+
+  private async updateAvatar(
+    player: Awaited<ReturnType<Players["require"]>>,
+    key: string | null,
+  ) {
+    const previous = player.avatar_key ?? null;
+    const [saved] = await this.database.query(
+      queriesFor.swapAvatar(player.id, previous, key).compile(),
+    );
+    if (!saved) {
+      if (key) await this.discardAvatar(key);
+      throw apiError(
+        409,
+        "AVATAR_CHANGED",
+        "Your photo changed. Refresh and try again.",
+      );
+    }
+    if (key)
+      await this.database
+        .query(queriesFor.removeAvatarFromQueue(key).compile())
+        .catch(() => {
+          console.error(
+            "Could not clear published photo from cleanup queue",
+            key,
+          );
+        });
+    await this.cleanRetiredAvatars();
+    return { player: privatePlayer(saved) };
+  }
+
+  private async discardAvatar(key: string) {
+    await avatarStorage(key, "DELETE")
+      .then(() =>
+        this.database.query(queriesFor.removeAvatarFromQueue(key).compile()),
+      )
+      .catch(() => {
+        console.error("Could not remove retired avatar", key);
+      });
+  }
+
+  private async cleanRetiredAvatars() {
+    try {
+      const queued = await this.database.query(
+        queriesFor.retiredAvatars(new Date().toISOString()).compile(),
+      );
+      await Promise.all(
+        queued.map(({ object_key }) => this.discardAvatar(object_key)),
+      );
+    } catch (error) {
+      console.error("Could not reconcile retired photos", error);
+    }
+  }
+
+  @Get("players/:id/avatar/:version")
+  async readAvatar(
+    @Headers(identityHeader) identity: string | undefined,
+    @Param("id") id: string,
+    @Param("version") version: string,
+  ) {
+    await this.players.require(identity);
+    const [player] = await this.database.query(
+      queriesFor.avatarFor(id).compile(),
+    );
+    const key = player?.avatar_key;
+    const missing = () =>
+      apiError(404, "AVATAR_NOT_FOUND", "This photo is unavailable.");
+    if (!key || key !== `${id}/${version}`) throw missing();
+    const response = await avatarStorage(key, "GET");
+    if (response.status === 404) throw missing();
+    return new StreamableFile(new Uint8Array(await response.arrayBuffer()), {
+      type: "image/webp",
+    });
   }
 
   @Post("players")

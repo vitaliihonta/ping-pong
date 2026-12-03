@@ -2,6 +2,9 @@ package dev.vhonta.pingpong.mobile
 
 import android.app.Application
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,6 +19,7 @@ import java.util.UUID
 internal class PingPongModel(application: Application) : AndroidViewModel(application) {
     private val oauth = ManagedOAuth("${application.packageName}:/oauth/callback")
     private val store = CredentialStore(application)
+    private val avatarCache = LruCache<String, Bitmap>(24)
     private var credential: Credential? = null
     private var initialized = false
     var pending: ManagedOAuth.Pending? = null
@@ -148,6 +152,8 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
             throw error
         }
         competition = current.copy(games = current.games + added)
+        competitionGameId = added.id
+        page = Page.Scoreboard
     }
 
     fun openCompetitionGame(id: String) = runRequest {
@@ -204,6 +210,48 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         competitionGameId = created.id
     }
 
+    fun abandonCompetitionGame() = runRequest {
+        val current = competition ?: return@runRequest
+        val game = competitionGame ?: return@runRequest
+        if (!current.summary.isOpen || game.status != CompetitionGameStatus.InProgress) return@runRequest
+        try {
+            val saved = call { abandonGame(current.summary.id, game.id) }
+            competition = current.copy(games = current.games.map { if (it.id == saved.id) saved else it })
+            unconfirmedPoints = unconfirmedPoints - game.id
+        } catch (error: ApiFailure) {
+            if (error.status == 409) {
+                competition = call { competition(current.summary.id) }
+                unconfirmedPoints = unconfirmedPoints - game.id
+            }
+            throw error
+        }
+    }
+
+    fun saveAvatar(uri: Uri?) = runRequest(fallback = "Could not update your photo. Try again.") {
+        val photo = if (uri == null) null else withContext(Dispatchers.IO) {
+            getApplication<Application>().contentResolver.openInputStream(uri)
+                ?.use { it.readLimited(5 * 1024 * 1024) }
+                ?: throw ApiFailure(400, "INVALID_AVATAR", "Could not open this photo.")
+        }
+        val saved = call { saveAvatar(photo) }
+        account = account?.copy(player = saved)
+        players = players?.map { if (it.id == saved.id) saved else it }
+    }
+
+    suspend fun avatar(path: String): Bitmap? {
+        avatarCache.get(path)?.let { return it }
+        return try {
+            call {
+                val image = avatar(path)
+                BitmapFactory.decodeByteArray(image, 0, image.size)
+            }?.also { avatarCache.put(path, it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun endCompetition() = runRequest {
         val id = competition?.summary?.id ?: return@runRequest
         competition = call { endCompetition(id) }
@@ -237,6 +285,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
             } catch (error: Exception) {
                 if (error is ApiFailure && error.requiresSignIn) {
                     credential = null
+                    avatarCache.evictAll()
                     account = null
                     players = null
                     competitions = null

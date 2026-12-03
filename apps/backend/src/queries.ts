@@ -11,9 +11,13 @@ interface PlayerRow {
   email: string;
   display_name: string;
   created_at: string;
+  avatar_key?: string | null;
 }
 
-export const queries = new Kysely<{ players: PlayerRow }>({
+export const queries = new Kysely<{
+  players: PlayerRow;
+  avatar_cleanup: { object_key: string; eligible_at: string };
+}>({
   dialect: {
     createAdapter: () => new SqliteAdapter(),
     createDriver: () => new DummyDriver(),
@@ -42,10 +46,41 @@ export const queriesFor = {
       .values({ id, email, display_name: displayName, created_at: createdAt })
       .onConflict((conflict) => conflict.column("email").doNothing())
       .returningAll(),
+  avatarFor: (id: string) =>
+    queries.selectFrom("players").select("avatar_key").where("id", "=", id),
+  swapAvatar: (id: string, previous: string | null, next: string | null) =>
+    queries
+      .updateTable("players")
+      .set({ avatar_key: next })
+      .where("id", "=", id)
+      .where("avatar_key", "is", previous)
+      .returningAll(),
+  queueAvatar: (key: string, eligibleAt: string) =>
+    queries
+      .insertInto("avatar_cleanup")
+      .values({ object_key: key, eligible_at: eligibleAt }),
+  removeAvatarFromQueue: (key: string) =>
+    queries.deleteFrom("avatar_cleanup").where("object_key", "=", key),
+  retiredAvatars: (now: string) =>
+    queries
+      .selectFrom("avatar_cleanup")
+      .select("object_key")
+      .where("eligible_at", "<=", now)
+      .where(({ not, exists, selectFrom }) =>
+        not(
+          exists(
+            selectFrom("players")
+              .select("id")
+              .whereRef("avatar_key", "=", "object_key"),
+          ),
+        ),
+      )
+      .orderBy("eligible_at")
+      .limit(8),
   listPlayers: () =>
     queries
       .selectFrom("players")
-      .select(["id", "display_name"])
+      .select(["id", "display_name", "avatar_key"])
       .orderBy("display_name")
       .orderBy("id"),
 };
