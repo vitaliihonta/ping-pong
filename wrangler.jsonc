@@ -33,6 +33,7 @@
     {
       "binding": "DB",
       "database_name": "ping-pong",
+      "migrations_dir": "deploy/migrations",
       "database_id": "11dc4347-25bf-48df-afa6-b190869a398b"
     }
   ]

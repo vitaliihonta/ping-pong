@@ -69,6 +69,12 @@ database ID. Deploy with `npx wrangler@4.170.0 deploy`, then open
 return `{"status":"ok"}`. The Worker executes that query through D1, and
 `/api/health` still checks the NestJS container.
 
+Apply schema migrations to local D1 with
+`npx wrangler@4.170.0 d1 migrations apply DB --local`. For a deployed
+environment, verify that `DB` points to that environment's database, then
+apply the same migrations with `npx wrangler@4.170.0 d1 migrations apply DB --remote`
+before deploying code that uses the new tables.
+
 ## Android and Galaxy Watch
 
 Open `apps/android` in Android Studio with JDK 17 or newer and Android SDK Platform 36. Run the **mobile** module on an Android device or emulator and **wear** on a Wear OS device or emulator. The phone app targets devices from Android API 26 and the watch app from API 30.
