@@ -2,7 +2,7 @@
 
 ## Context
 
-The Worker uses the Cloudflare Access policy as the trial allowlist. It requires a verified email from the Access context before forwarding requests to the private NestJS container. NestJS connects directly to the D1 REST API. The web and Android clients have no player identity or game persistence today.
+The Worker uses the Cloudflare Access policy as the trial allowlist. It requires a verified email from the Access context before forwarding requests to the private NestJS container. NestJS reaches D1 through a private container outbound intercept. The web and Android clients have no player identity or game persistence today.
 
 ## Goals / Non-Goals
 
@@ -60,7 +60,7 @@ Open games have null values for `closedAt` and `finalScore`. Use `400` for inval
 - **Game** has an ID, creator and opponent player IDs, start time, nullable closing time, and two nullable final scores. The creator and opponent are distinct registered players. A session will group games in a future change.
 
 
-NestJS owns Kysely queries and sends parameterized SQL to the Cloudflare D1 REST query endpoint over HTTPS. This keeps domain reads and writes in the backend workspace and removes the private Worker database gateway. The container needs outbound network access and a scoped D1 API token. Wrangler passes the token from its Worker secret into the container environment at startup. See [Architecture](../../../ARCHITECTURE.md) for credential scope and deployment tradeoffs.
+NestJS owns Kysely queries and sends each parameterized SQL statement to `POST http://ping-pong-db.internal/query`. Cloudflare intercepts requests to that hostname and invokes a named Worker entrypoint that executes the statement through its D1 binding and returns rows. The public Worker router has no route to this entrypoint. The container runs with internet egress disabled and needs no D1 API token. See [Architecture](../../../ARCHITECTURE.md) for the trust boundary and deployment checks.
 
 Use D1 uniqueness for registration and foreign keys for participant references. Keep both final scores and the closing timestamp on the game row and write them together with a single conditional update that requires ownership and an open game.
 
@@ -70,7 +70,7 @@ Use the existing React Router and TanStack Query setup in `apps/web` and Compose
 
 ## Risks / Trade-offs
 
-- Validate the direct D1 connection on staging after the API token is provisioned. The database health endpoint reports availability without returning credentials or Cloudflare errors.
+- Validate the private D1 connection on staging. The database health endpoint reports availability without returning SQL or database errors.
 - A two-account trial cannot prove that a registered bystander can see a game. Cover that rule with a third synthetic identity in integration tests.
 - Closed scores are final for this release. Show participant names and both scores together before submission.
 

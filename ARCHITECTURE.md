@@ -1,33 +1,32 @@
 # Ping Pong architecture
 
-The mobile web and Android apps call one NestJS HTTP API. The Cloudflare Worker
-enforces Cloudflare Access, then forwards the verified email to the private
-NestJS container. NestJS owns player registration, game authorization, and
-persistence.
+The mobile web and Android apps call one NestJS HTTP API. The public Cloudflare
+Worker enforces Cloudflare Access and forwards the verified email to the
+private NestJS container. NestJS owns player registration, game authorization,
+and persistence.
 
-## Decision: NestJS calls D1 directly
+## Decision: Execute NestJS queries through a private D1 binding
 
 NestJS owns the database schema types and Kysely queries. It compiles
-parameterized SQLite statements and sends them over HTTPS to the Cloudflare
-D1 REST query endpoint. The database enforces player uniqueness, participant
-references, and atomic game closure. The Worker has no database gateway or
-game queries. Wrangler uses the `DB` target to apply versioned migrations from
+parameterized SQLite statements and sends them to
+`POST http://ping-pong-db.internal/query`. The private HTTP transport is
+implemented through a Cloudflare container outbound intercept. The named
+Worker entrypoint prepares and binds the statement on `DB` and returns rows.
+Wrangler uses that same binding as the target for migrations in
 `deploy/migrations`.
 
-The previous design kept the database credential out of the container by
-routing each operation through a private Worker gateway. Direct REST keeps
-application persistence together in the backend and removes the gateway and
-its operation protocol. It requires container internet egress and a Cloudflare
-API credential.
+The public Worker has no route to the query entrypoint. The container runs with
+internet egress disabled. It has no database API token. NestJS is trusted
+with SQL access to the bound database and constructs all SQL itself.
+Client-supplied values go through parameter binding, and authorization stays
+in NestJS. The gateway handles transport and exposes generic errors.
 
-The container receives the target account ID, database ID, and
-`D1_API_TOKEN` at startup. Keep the token in Cloudflare Worker secrets and
-scope it to **D1 Write** for the target account. That permission is
-account-scoped. The database ID selects the target database in code and does
-not narrow what the token can access. Keep the token out of public requests,
-logs, source control, and image layers.
+Direct D1 REST was considered. It would remove the private transport but
+require internet egress and an account-scoped D1 credential in the container.
+The binding limits the transport to the configured database and avoids
+issuing or rotating that credential.
 
 Validate each environment by applying the migrations and checking
 `GET /api/db/health` through the signed-in application. Local integration tests
-exercise backend-compiled statements against isolated D1 and simulate REST
-responses, including concurrent closure and upstream errors.
+exercise backend-compiled statements against isolated D1, including concurrent
+closure and rejected gateway requests.

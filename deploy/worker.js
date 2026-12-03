@@ -1,9 +1,16 @@
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { d1Hostname, fetchD1 } from "./d1-gateway.js";
 import { fetchPrivateSite } from "./private-site.js";
 
 const PORT = 8080;
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 const STARTUP_TIMEOUT_MS = 25_000;
+
+export class D1Gateway extends WorkerEntrypoint {
+  fetch(request) {
+    return fetchD1(request, this.env.DB);
+  }
+}
 
 export class PingPong extends DurableObject {
   starting;
@@ -32,16 +39,15 @@ export class PingPong extends DurableObject {
   }
 
   async waitForBackend(container) {
+    await container.interceptOutboundHttp(
+      d1Hostname,
+      this.ctx.exports.D1Gateway,
+    );
     if (!container.running) {
       container.start({
         image: container.images.base,
         instance: "basic",
-        enableInternet: true,
-        envVars: {
-          D1_ACCOUNT_ID: this.env.D1_ACCOUNT_ID ?? "",
-          D1_DATABASE_ID: this.env.D1_DATABASE_ID ?? "",
-          D1_API_TOKEN: this.env.D1_API_TOKEN ?? "",
-        },
+        enableInternet: false,
       });
     }
     await container.setInactivityTimeout(IDLE_TIMEOUT_MS);

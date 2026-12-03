@@ -4,11 +4,6 @@
   "compatibility_date": "2026-12-03",
   "workers_dev": true,
   "preview_urls": false,
-  "vars": {
-    "D1_ACCOUNT_ID": "4b4e0199cac84bf03a01a1f1fb4db611",
-    "D1_DATABASE_ID": "11dc4347-25bf-48df-afa6-b190869a398b"
-  },
-  "secrets": { "required": ["D1_API_TOKEN"] },
   "containers": [
     {
       "class_name": "PingPong",

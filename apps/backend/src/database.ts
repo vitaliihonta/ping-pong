@@ -15,7 +15,7 @@ export class Database {
 
   async health(): Promise<{ status: "ok" }> {
     const [row] = await this.query(queriesFor.health().compile());
-    if (Number(row?.ready) !== 1) {
+    if (row?.ready !== 1) {
       throw new ServiceUnavailableException({ status: "unavailable" });
     }
     return { status: "ok" };

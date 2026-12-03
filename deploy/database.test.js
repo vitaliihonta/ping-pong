@@ -5,30 +5,14 @@ import { Miniflare } from "miniflare";
 import { executeD1 } from "../apps/backend/src/d1.ts";
 import { queriesFor } from "../apps/backend/src/queries.ts";
 
-const env = {
-  D1_ACCOUNT_ID: "test-account",
-  D1_DATABASE_ID: "test-database",
-  D1_API_TOKEN: "test-token",
-};
+import { d1Hostname, fetchD1 } from "./d1-gateway.js";
 
 function executeLocally(database, query) {
-  return executeD1(query, env, async (url, options) => {
-    assert.equal(
-      url,
-      "https://api.cloudflare.com/client/v4/accounts/test-account/d1/database/test-database/query",
-    );
-    assert.equal(options.headers.Authorization, "Bearer test-token");
+  return executeD1(query, async (url, options) => {
+    assert.equal(url, `http://${d1Hostname}/query`);
     assert.equal(options.redirect, "error");
-    const { sql, params } = JSON.parse(options.body);
-    assert.ok(params.every((param) => typeof param === "string"));
-    const { results } = await database
-      .prepare(sql)
-      .bind(...params)
-      .all();
-    return Response.json({
-      success: true,
-      result: [{ success: true, results }],
-    });
+    assert.equal(options.headers.Authorization, undefined);
+    return fetchD1(new Request(url, options), database);
   });
 }
 
@@ -55,28 +39,38 @@ async function openLocalDatabase(t) {
   return local.getD1Database("DB");
 }
 
-test("backend sends compiled SQL to the D1 query API", async (t) => {
+test("backend sends compiled SQL to the private D1 query endpoint", async (t) => {
   const rows = await executeLocally(
     await openLocalDatabase(t),
     queriesFor.health().compile(),
   );
-  assert.equal(Number(rows[0].ready), 1);
+  assert.equal(rows[0].ready, 1);
 });
 
-test("backend rejects missing configuration and unsuccessful D1 queries", async () => {
-  const query = queriesFor.health().compile();
-  const unavailable = () =>
-    Promise.resolve(new Response(null, { status: 403 }));
-  await assert.rejects(executeD1(query, {}, unavailable), /not configured/);
-  await assert.rejects(executeD1(query, env, unavailable), /request failed/);
+test("D1 transport rejects wrong hosts, routes, methods, and payloads", async () => {
+  const url = `http://${d1Hostname}/query`;
+  assert.equal(
+    (await fetchD1(new Request("https://ping-pong.example.com/query"))).status,
+    404,
+  );
+  assert.equal(
+    (await fetchD1(new Request(`http://${d1Hostname}/health`))).status,
+    404,
+  );
+  assert.equal((await fetchD1(new Request(url))).status, 405);
+  const post = (body) =>
+    new Request(url, { method: "POST", body: JSON.stringify(body) });
+  assert.equal(
+    (await fetchD1(post({ sql: "select ?", params: [{}] }))).status,
+    400,
+  );
+  assert.equal(
+    (await fetchD1(post({ sql: "select ?", params: [1] }))).status,
+    503,
+  );
   await assert.rejects(
-    executeD1(query, env, async () =>
-      Response.json({
-        success: true,
-        result: [{ success: false }],
-      }),
-    ),
-    /query failed/,
+    executeLocally(undefined, queriesFor.health().compile()),
+    /request failed/,
   );
 });
 

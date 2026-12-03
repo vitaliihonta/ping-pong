@@ -27,13 +27,10 @@ To serve the built dashboard and API on the same origin, run `npm run build` fol
 
 ### Local D1 integration tests
 
-Run `npm test` (also part of `npm run check`). The suite executes
-backend-compiled SQL against isolated local D1 via a test double for the
-Cloudflare REST API. No remote credentials are needed.
-
-For a local NestJS process to use live D1, set `D1_ACCOUNT_ID`,
-`D1_DATABASE_ID`, and `D1_API_TOKEN` in its environment. Without those
-settings, `/api/db/health` returns unavailable.
+Run `npm test` (also part of `npm run check`). The suite sends
+backend-compiled SQL through the private query handler against isolated local
+D1. No remote credentials are needed. The plain NestJS dev server has no
+Cloudflare container intercept, so its `/api/db/health` reports unavailable.
 
 ## Private Cloudflare deployment
 
@@ -45,7 +42,7 @@ before NestJS can connect to D1.
 
 1. Enable Workers Paid and Cloudflare Zero Trust in the target Cloudflare
    account. Start Docker and authenticate a current Wrangler CLI.
-2. Configure the D1 API token below, then deploy from the project root with `npx wrangler@4.170.0 deploy`. The app
+2. Deploy from the project root with `npx wrangler@4.170.0 deploy`. The app
    denies requests until they arrive with an Access email identity.
 3. Find the Worker hostname in **Domains**. In **Zero Trust → Access controls →
    Applications**, configure the Access application for that hostname. Use an
@@ -89,20 +86,13 @@ challenge when called without a token. The trial owner confirmed the staging aut
 
 ### Configure D1 for the container
 
-1. Confirm `D1_ACCOUNT_ID` and `D1_DATABASE_ID` in `wrangler.jsonc` match the
-   target account and database. Keep the Wrangler `DB` migration target set to
-   the same database ID.
-2. In Cloudflare, create an API token with **Account → D1 → Write**, scoped to
-   the target account. Store it as a Worker secret from a private terminal:
-
-   ```sh
-   npx wrangler@4.170.0 secret put D1_API_TOKEN
-   ```
-3. Before deploying a version that uses a new schema, run
+1. Confirm the Wrangler `DB` binding targets the environment's D1 database.
+2. Before deploying a version that uses a new schema, run
    `npx wrangler@4.170.0 d1 migrations apply DB --remote`. Use `--local`
    instead for a local D1 database.
-4. After deploying, sign in and open `/api/db/health`. Expect
-   `{"status":"ok"}`. NestJS sends that query directly to D1 over HTTPS.
+3. After deploying, sign in and open `/api/db/health`. Expect
+   `{"status":"ok"}`. NestJS sends the query over the private container
+   intercept to the Worker entrypoint holding the D1 binding.
 
 ## Android and Galaxy Watch
 
