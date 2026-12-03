@@ -6,7 +6,6 @@ import {
   competitionGameHref,
   competitionQuery,
   competitionsQuery,
-  competitionTitle,
   createCompetitionGame,
   displayName,
   endCompetition,
@@ -196,7 +195,7 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="min-w-0 wrap-anywhere text-2xl font-semibold">
-              {competitionTitle(competition)}
+              {competition.name}
             </h1>
             <Badge
               variant={competition.status === "open" ? "default" : "secondary"}

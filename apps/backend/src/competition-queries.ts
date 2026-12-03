@@ -2,6 +2,7 @@ import { sql } from "kysely";
 
 type CompetitionRow = {
   id: string;
+  name: string;
   type: "free-form";
   organizer_id: string;
   organizer_name: string;
@@ -53,12 +54,13 @@ export const competitionQueries = {
     SELECT * FROM competition_games WHERE competition_id = ${competitionId} AND id = ${gameId}`,
   create: (
     id: string,
+    name: string,
     organizerId: string,
     createdAt: string,
     roster: string,
   ) => sql<{ id: string }>`
-    INSERT INTO competitions (id, organizer_id, created_at)
-    SELECT ${id}, ${organizerId}, ${createdAt}
+    INSERT INTO competitions (id, name, organizer_id, created_at)
+    SELECT ${id}, ${name}, ${organizerId}, ${createdAt}
     WHERE NOT EXISTS (
       SELECT 1 FROM json_each(${roster}) AS member
       WHERE NOT EXISTS (SELECT 1 FROM players WHERE id = member.value)

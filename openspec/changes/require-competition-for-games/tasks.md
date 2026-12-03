@@ -2,15 +2,15 @@
 
 ## 1. D1 and NestJS API
 
-- [ ] 1.1 Add a D1 migration to backfill existing competition names, enforce the required name, and drop the standalone games table.
-- [ ] 1.2 Update competition request validation, Kysely persistence, and create, list, and detail response types.
-- [ ] 1.3 Remove the standalone controller and its dedicated queries, DTOs, and table types.
-- [ ] 1.4 Verify with local D1 fixtures that migration deletes standalone games and preserves players, open and ended competitions, rosters, game states, scores, and point actions. Exercise invalid names, retired endpoints, and invalid competition IDs.
+- [x] 1.1 Add a D1 migration to backfill existing competition names, enforce the required name, and drop the standalone games table.
+- [x] 1.2 Update competition request validation, Kysely persistence, and create, list, and detail response types.
+- [x] 1.3 Remove the standalone controller and its dedicated queries, DTOs, and table types.
+- [x] 1.4 Verify with local D1 fixtures that migration deletes standalone games and preserves players, open and ended competitions, rosters, game states, scores, and point actions. Exercise invalid names, retired endpoints, and invalid competition IDs.
 
 ## 2. Web
 
-- [ ] 2.1 Update competition models, creation form, list, and detail to collect and display names and surface validation failures.
-- [ ] 2.2 Remove standalone game screens and API calls. Update navigation and route old game links and the default route to competitions.
+- [x] 2.1 Update competition models, creation form, list, and detail to collect and display names and surface validation failures.
+- [x] 2.2 Remove standalone game screens and API calls. Update navigation and route old game links and the default route to competitions.
 
 ## 3. Android phone
 
