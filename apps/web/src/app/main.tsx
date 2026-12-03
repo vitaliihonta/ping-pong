@@ -3,7 +3,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
 import { currentPlayerQuery } from "@/entities/player/api";
@@ -16,7 +16,25 @@ import { ApiError } from "@/shared/api/request";
 import { Loading, RequestError } from "@/shared/ui/request-state";
 import "./styles.css";
 
+const DesignPrototype = import.meta.env.DEV
+  ? lazy(() => import("@/pages/competitions/design-prototype"))
+  : null;
+
 function App() {
+  if (
+    DesignPrototype &&
+    window.location.pathname === "/competitions/design-prototype"
+  ) {
+    return (
+      <Suspense fallback={<Loading>Loading design prototype…</Loading>}>
+        <DesignPrototype />
+      </Suspense>
+    );
+  }
+  return <ProductApp />;
+}
+
+function ProductApp() {
   const me = useQuery(currentPlayerQuery);
 
   return (
