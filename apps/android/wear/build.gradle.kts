@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "org.example.pingpong.wear"
+    namespace = "dev.vhonta.pingpong.wear"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "org.example.pingpong"
+        applicationId = "dev.vhonta.pingpong"
         minSdk = 30
         targetSdk = 36
         versionCode = 1

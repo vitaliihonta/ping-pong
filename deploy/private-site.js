@@ -1,20 +1,32 @@
-import { databaseHealth } from "./database.js";
-
 export async function fetchPrivateSite(request, env, ctx) {
-  const ownerEmail = env.ACCESS_EMAIL?.trim().toLowerCase();
-  const identity = ownerEmail && (await ctx.access?.getIdentity());
+  const identity = await ctx.access?.getIdentity();
+  const email = identity?.email?.trim().toLowerCase();
 
-  if (!identity || identity.email?.toLowerCase() !== ownerEmail) {
+  if (!email) {
     return new Response("Access required", {
       status: 403,
       headers: { "Cache-Control": "no-store" },
     });
   }
 
-  const response =
-    new URL(request.url).pathname === "/api/db/health"
-      ? await databaseHealth(request, env.DB)
-      : await forwardToContainer(request, env);
+  const origin = request.headers.get("Origin");
+  const url = new URL(request.url);
+  if (
+    request.method === "POST" &&
+    url.pathname.startsWith("/api/") &&
+    ((origin !== null && origin !== url.origin) ||
+      (origin === null && request.headers.has("Cookie")))
+  ) {
+    return Response.json(
+      {
+        code: "ORIGIN_MISMATCH",
+        message: "Submit this request from the app origin.",
+      },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const response = await forwardToContainer(request, env, email);
   const headers = new Headers(response.headers);
 
   headers.set("Cache-Control", "private, no-store");
@@ -33,9 +45,11 @@ export async function fetchPrivateSite(request, env, ctx) {
   });
 }
 
-function forwardToContainer(request, env) {
+function forwardToContainer(request, env, email) {
   const forwarded = new Request(request);
   forwarded.headers.delete("Cf-Access-Jwt-Assertion");
   forwarded.headers.delete("Cookie");
+  forwarded.headers.delete("Authorization");
+  forwarded.headers.set("X-Ping-Pong-Verified-Email", email);
   return env.PING_PONG.getByName("app").fetch(forwarded);
 }

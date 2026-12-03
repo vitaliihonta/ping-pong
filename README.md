@@ -1,16 +1,15 @@
 # Ping Pong
 
-A scaffold for native phone and watch apps and a TypeScript backend and web dashboard.
+A scaffold for native Android phone and Wear OS apps and a TypeScript backend and responsive web dashboard. Use the web app in your iPhone browser.
 
 | Path                  | Project                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------ |
 | `apps/backend`        | NestJS HTTP API                                                                      |
 | `apps/web`            | React dashboard with Vite, React Router, TanStack Query, Tailwind CSS, and shadcn/ui |
-| `apps/apple`          | Xcode project with an iPhone app and an embedded watchOS companion, both in SwiftUI  |
 | `apps/android/mobile` | Android phone app in Kotlin and Jetpack Compose                                      |
 | `apps/android/wear`   | Wear OS companion for Galaxy Watch in Kotlin and Compose for Wear OS                 |
 
-Product requirements will define scoring, voice commands, watch-to-phone data transfer, authentication, and analytics. D1 migrations will live with the Worker once the data model is defined. The phone and web dashboards will use the same API.
+Product requirements will define scoring, voice commands, watch-to-phone data transfer, authentication, and analytics. D1 migrations live in `deploy/migrations`. See [Architecture](ARCHITECTURE.md) for the backend persistence design. The phone and web dashboards will use the same API.
 
 ## Backend and web
 
@@ -28,56 +27,72 @@ To serve the built dashboard and API on the same origin, run `npm run build` fol
 
 ### Local D1 integration tests
 
-Run `npm test` (also part of `npm run check`). Miniflare starts an isolated
-local D1 binding, and the tests send a Kysely-compiled query through it.
-The test database is discarded when the test ends. The suite needs no Docker
-daemon, Cloudflare account credentials, or remote database.
-
-`npm run dev` runs NestJS and Vite. The D1 check lives in the Worker and is
-exercised locally by the Miniflare suite.
+Run `npm test` (also part of `npm run check`). The suite sends
+backend-compiled SQL through the private query handler against isolated local
+D1. No remote credentials are needed. The plain NestJS dev server has no
+Cloudflare container intercept, so its `/api/db/health` reports unavailable.
 
 ## Private Cloudflare deployment
 
 The Worker serves as the entry point for the dashboard and API. It forwards
 requests to one NestJS container after Cloudflare Access authenticates the
-configured owner. The container sleeps after five idle minutes. The first
-deployment can serve the dashboard and NestJS health API before D1 is bound.
+request and provides a verified email. The container sleeps after five idle
+minutes. The first deployment can serve the dashboard and NestJS health API
+before NestJS can connect to D1.
 
 1. Enable Workers Paid and Cloudflare Zero Trust in the target Cloudflare
-   account. Start Docker and authenticate a current Wrangler CLI for that
-   account.
+   account. Start Docker and authenticate a current Wrangler CLI.
 2. Deploy from the project root with `npx wrangler@4.170.0 deploy`. The app
-   denies all requests until Access and the owner email are configured.
-3. In the Worker's **Settings → Domains & Routes**, enable Cloudflare Access
-   on the production `workers.dev` URL. In the Access application, allow the
-   exact owner email and remove any broader allow or bypass policies for the
-   app. Keep preview URLs disabled.
-4. Run `npx wrangler@4.170.0 secret put ACCESS_EMAIL` and enter that same
-   email at the prompt. Keep it as a Worker secret in Cloudflare. Wrangler
-   checks for it on deploy.
-5. In a private browser window, check that the dashboard and `/api/health`
-   prompt for Access sign-in. Sign in as the owner and confirm that the
-   dashboard reports **API connected**.
+   denies requests until they arrive with an Access email identity.
+3. Find the Worker hostname in **Domains**. In **Zero Trust → Access controls →
+   Applications**, configure the Access application for that hostname. Use an
+   Allow policy with both exact email addresses and remove broader allow or
+   bypass policies. Keep preview URLs disabled.
+4. In separate private browser sessions, verify that each approved email can
+   sign in and the dashboard reports **API connected**. Confirm that an email
+   outside the Access policy is denied.
 
-### Bind the production D1 database
+### Verify Android Managed OAuth in staging
 
-Create the database once in the same Cloudflare account as the Worker:
+In **Zero Trust → Access controls → Applications**, edit the self-hosted
+application that covers the staging Worker hostname and its API. Under
+**Advanced settings**, enable **Managed OAuth** and add the Android client's
+exact redirect URI `dev.vhonta.pingpong:/oauth/callback` under **Allowed
+redirect URIs** when configuring dynamic client registration. Save the application. This is a Cloudflare policy change
+and takes effect independently of Worker deploys.
+
+Check discovery before setting up the Android client. Replace the example
+hostname with the staging hostname.
 
 ```sh
-npx wrangler@4.170.0 d1 create ping-pong --binding DB --update-config
+curl -sS -i https://staging.example.com/.well-known/oauth-authorization-server
 ```
 
-Check that `wrangler.jsonc` contains a `d1_databases` entry named `DB` with the
-database ID. Deploy with `npx wrangler@4.170.0 deploy`, then open
-`/api/db/health` on the deployed site after signing in. The endpoint should
-return `{"status":"ok"}`. The Worker executes that query through D1, and
-`/api/health` still checks the NestJS container.
+Expect a JSON response with authorization and token endpoints. A redirect to
+the Access login page means OAuth discovery is unavailable for that hostname.
+Check that Managed OAuth is enabled on the Access application that actually
+matches the staging hostname.
 
-## iPhone and Apple Watch
+For the phone check, sign in through the Android system browser using the
+authorization code flow with S256 PKCE and the staging API resource indicator.
+Confirm the returned bearer credential can call `/api/health`. Verify the
+Worker sees the same Access email for that account in Android and Safari, and
+that missing and expired credentials are denied. Keep tester emails and tokens
+out of the repository.
 
-Open `apps/apple/PingPong.xcodeproj` on a Mac with Xcode and both platform SDKs installed. Use the **PingPong** scheme for iPhone or **PingPongWatch** for a compatible watch simulator paired with an iPhone simulator. The deployment targets are iOS 17 and watchOS 10.
+The staging Android debug APK completed browser sign-in and reached the API
+on a physical phone during the trial. The staged API returned an OAuth
+challenge when called without a token. The trial owner confirmed the staging authentication checks.
 
-For physical devices, select your Apple development team for both targets and replace the example `PING_PONG_BUNDLE_ID` in the project build settings. The Watch app's bundle ID and companion reference are derived from that setting.
+### Configure D1 for the container
+
+1. Confirm the Wrangler `DB` binding targets the environment's D1 database.
+2. Before deploying a version that uses a new schema, run
+   `npx wrangler@4.170.0 d1 migrations apply DB --remote`. Use `--local`
+   instead for a local D1 database.
+3. After deploying, sign in and open `/api/db/health`. Expect
+   `{"status":"ok"}`. NestJS sends the query over the private container
+   intercept to the Worker entrypoint holding the D1 binding.
 
 ## Android and Galaxy Watch
 
@@ -90,4 +105,4 @@ cd apps/android
 ./gradlew :mobile:assembleDebug :wear:assembleDebug
 ```
 
-Both apps use the same example application ID. When choosing a real ID, update both together and use the same signing identity so the Wear OS Data Layer can connect them when sync is implemented.
+Both apps use the application ID `dev.vhonta.pingpong`. Sign both with the same signing identity so the Wear OS Data Layer can connect them when sync is implemented.

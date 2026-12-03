@@ -1,25 +1,83 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes } from "react-router";
-import { Dashboard } from "@/pages/dashboard";
+import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
+import { currentPlayerQuery } from "@/entities/player/api";
+import { GameDetail, GamesPage } from "@/pages/games";
+import { PlayersPage } from "@/pages/players";
+import { Registration } from "@/pages/registration";
+import { ApiError } from "@/shared/api/request";
+import { Loading, RequestError } from "@/shared/ui/request-state";
 import "./styles.css";
 
-const root = document.getElementById("root");
+function App() {
+  const me = useQuery(currentPlayerQuery);
 
-if (!root) {
-  throw new Error("Missing root element");
+  return (
+    <div className="mx-auto max-w-3xl px-4 pb-10 sm:px-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 border-b py-3">
+        <span className="text-xl font-bold tracking-tight">Ping Pong</span>
+        {me.data?.player && !me.isError && (
+          <nav aria-label="Main" className="flex gap-2">
+            <NavLink to="/games" className="nav-link">
+              Games
+            </NavLink>
+            <NavLink to="/players" className="nav-link">
+              Players
+            </NavLink>
+          </nav>
+        )}
+      </header>
+      <main>
+        {me.isPending ? (
+          <Loading>Loading your profile…</Loading>
+        ) : me.isError ? (
+          <RequestError error={me.error} retry={() => void me.refetch()} />
+        ) : !me.data.player ? (
+          <Registration key={me.data.email} email={me.data.email} />
+        ) : (
+          <Routes>
+            <Route
+              path="/games"
+              element={<GamesPage playerId={me.data.player.id} />}
+            />
+            <Route
+              path="/games/:id"
+              element={<GameDetail playerId={me.data.player.id} />}
+            />
+            <Route path="/players" element={<PlayersPage />} />
+            <Route path="*" element={<Navigate to="/games" replace />} />
+          </Routes>
+        )}
+      </main>
+    </div>
+  );
 }
 
-const queryClient = new QueryClient();
+const root = document.getElementById("root");
+if (!root) throw new Error("Missing root element");
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (count, error) =>
+        count < 1 &&
+        (!(error instanceof ApiError) ||
+          error.status === 0 ||
+          error.status >= 500),
+    },
+  },
+});
 
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-        </Routes>
+        <App />
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

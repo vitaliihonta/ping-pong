@@ -1,0 +1,53 @@
+package dev.vhonta.pingpong.mobile
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
+
+class MainActivity : ComponentActivity() {
+    private val redirectUri by lazy { "$packageName:/oauth/callback" }
+    private val model by viewModels<PingPongModel>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (model.pending == null) {
+            model.pending = savedInstanceState?.getStringArray("oauthPending")?.takeIf { it.size == 4 }?.let {
+                ManagedOAuth.Pending(it[0], it[1], it[2], it[3])
+            }
+        }
+        handleCallback(intent)
+        model.initialize()
+        setContent {
+            val url = model.browserUrl
+            LaunchedEffect(url) {
+                if (url != null) {
+                    model.browserOpened(runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }.isSuccess)
+                }
+            }
+            MaterialTheme { PingPongScreen(model) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleCallback(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        model.pending?.let {
+            outState.putStringArray("oauthPending", arrayOf(it.state, it.verifier, it.clientId, it.tokenEndpoint))
+        }
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun handleCallback(intent: Intent) {
+        val uri = intent.data ?: return
+        if (uri.toString().substringBefore('?') != redirectUri) return
+        intent.data = null
+        model.finishSignIn(uri)
+    }
+}
