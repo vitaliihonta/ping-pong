@@ -106,3 +106,30 @@ cd apps/android
 ```
 
 Both apps use the application ID `dev.vhonta.pingpong`. Sign both with the same signing identity so the Wear OS Data Layer can connect them when sync is implemented.
+
+### Local phone emulator on Apple Silicon
+
+Install a JDK (17 or newer) and Google's Android command-line tools. With Homebrew, install `temurin@17` and `android-commandlinetools` as casks. The script defaults to Homebrew's SDK path. Set `ANDROID_HOME` if you use the SDK from Android Studio or another location.
+
+From the project root, run setup, review the Android SDK licenses when prompted, then start the emulator.
+
+```sh
+./apps/android/emulator setup
+./apps/android/emulator start
+```
+
+If your shell already points `JAVA_HOME` at an older JDK, run `export JAVA_HOME="$(/usr/libexec/java_home -v '17+')"` before running setup or building the app.
+
+Setup creates `Ping_Pong_Dev_API_35`, a Pixel 6 with the Android 35 ARM64 system image and laptop keyboard input enabled. It installs SDK Platform 36 and Build Tools 35.0.0 for the app build. Android SDK Manager supplies the available revisions of the emulator, platform tools, and system image. The AVD keeps installed apps and sign-in state across launches.
+
+After the home screen appears, open a second terminal and build, install, and launch the app.
+
+```sh
+./apps/android/emulator install
+```
+
+For browser sign-in, you can pass an official Firefox Android ARM64 release APK from Mozilla. The script installs it, sets Firefox as the default browser, and launches the app. Use the same install command without the APK on subsequent builds. [Mozilla Firefox Android releases](https://archive.mozilla.org/pub/fenix/releases/)
+
+```sh
+./apps/android/emulator install ~/Downloads/firefox-arm64.apk
+```
