@@ -1,4 +1,4 @@
-package org.example.pingpong.wear
+package dev.vhonta.pingpong.wear
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity

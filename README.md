@@ -55,6 +55,34 @@ before D1 is bound.
    sign in and the dashboard reports **API connected**. Confirm that an email
    outside the Access policy is denied.
 
+### Verify Android Managed OAuth in staging
+
+In **Zero Trust → Access controls → Applications**, edit the self-hosted
+application that covers the staging Worker hostname and its API. Under
+**Advanced settings**, enable **Managed OAuth** and add the Android client's
+exact redirect URI `dev.vhonta.pingpong:/oauth/callback` under **Allowed
+redirect URIs** when configuring dynamic client registration. Save the application. This is a Cloudflare policy change
+and takes effect independently of Worker deploys.
+
+Check discovery before setting up the Android client. Replace the example
+hostname with the staging hostname.
+
+```sh
+curl -sS -i https://staging.example.com/.well-known/oauth-authorization-server
+```
+
+Expect a JSON response with authorization and token endpoints. A redirect to
+the Access login page means OAuth discovery is unavailable for that hostname.
+Check that Managed OAuth is enabled on the Access application that actually
+matches the staging hostname.
+
+For the phone check, sign in through the Android system browser using the
+authorization code flow with S256 PKCE and the staging API resource indicator.
+Confirm the returned bearer credential can call `/api/health`. Verify the
+Worker sees the same Access email for that account in Android and Safari, and
+that missing and expired credentials are denied. Keep tester emails and tokens
+out of the repository.
+
 ### Bind the production D1 database
 
 Create the database once in the same Cloudflare account as the Worker:
@@ -86,4 +114,4 @@ cd apps/android
 ./gradlew :mobile:assembleDebug :wear:assembleDebug
 ```
 
-Both apps use the same example application ID. When choosing a real ID, update both together and use the same signing identity so the Wear OS Data Layer can connect them when sync is implemented.
+Both apps use the application ID `dev.vhonta.pingpong`. Sign both with the same signing identity so the Wear OS Data Layer can connect them when sync is implemented.
