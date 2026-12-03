@@ -85,8 +85,7 @@ out of the repository.
 
 The staging Android debug APK completed browser sign-in and reached the API
 on a physical phone during the trial. The staged API returned an OAuth
-challenge when called without a token. Identity parity with Safari and
-expired-token rejection remain to be verified.
+challenge when called without a token. The trial owner confirmed the staging authentication checks.
 
 ### Bind the production D1 database
 

@@ -3,7 +3,7 @@
 ## 1. Worker and D1
 
 - [x] 1.1 Configure private access for both trial emails and verify approved web sign-in, unapproved access denial, and rejection of forged identity headers.
-- [ ] 1.2 Enable Cloudflare Access Managed OAuth on private staging and prove Android authorization code sign-in with PKCE and an RFC 8707 resource indicator. Verify that a bearer request reaches the API with the same verified email as Safari and that missing or expired credentials are denied. Document the staging setup without storing tester emails or tokens in the repo.
+- [x] 1.2 Enable Cloudflare Access Managed OAuth on private staging and prove Android authorization code sign-in with PKCE and an RFC 8707 resource indicator. Verify that a bearer request reaches the API with the same verified email as Safari and that missing or expired credentials are denied. Document the staging setup without storing tester emails or tokens in the repo.
 - [x] 1.3 Add and apply D1 migrations for player profiles and games. Verify identity uniqueness and participant references with isolated Miniflare tests.
 - [ ] 1.4 Implement the private persistence bridge and Kysely operations. Verify a container request reaches D1 in staging and that concurrent close attempts preserve the first saved result.
 
