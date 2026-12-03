@@ -80,11 +80,12 @@ internal fun PingPongScreen(model: PingPongModel) {
             model.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurface) }
             when {
                 account == null -> {
-                    if (model.canRetryProfile) {
-                        Button(onClick = model::retryProfile, enabled = !model.busy) { Text("Retry loading profile") }
-                    } else {
-                        Button(onClick = model::signIn, enabled = !model.busy) { Text("Sign in") }
-                    }
+                    val retry = model.canRetryProfile
+                    Button(
+                        onClick = if (retry) model::retryProfile else model::signIn,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                        enabled = !model.busy,
+                    ) { Text(if (retry) "Retry loading profile" else "Sign in") }
                 }
                 profile == null -> Registration(account.email, model.busy, model::register)
                 page == PingPongModel.Page.Players -> Directory(model, profile)

@@ -17,8 +17,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
@@ -140,11 +146,22 @@ private fun CreateCompetitionForm(
 internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
     val competition = model.competition ?: return
     val summary = competition.summary
-    TextButton(onClick = { model.show(PingPongModel.Page.Competitions) }, enabled = !model.busy) {
-        Text("Back to competitions")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(
+            onClick = { model.show(PingPongModel.Page.Competitions) },
+            modifier = Modifier.weight(1f, fill = false),
+            enabled = !model.busy,
+        ) { Text("Back to competitions") }
+        TextButton(onClick = model::refreshCompetition, enabled = !model.busy) { Text("Refresh") }
     }
-    Text(summary.name, style = MaterialTheme.typography.titleLarge)
-    StatusBadge(summary.badge)
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(summary.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        StatusBadge(summary.badge)
+    }
     Text("Roster", style = MaterialTheme.typography.titleMedium)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -155,9 +172,6 @@ internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
                 }
             }
         }
-    }
-    OutlinedButton(onClick = model::refreshCompetition, enabled = !model.busy) {
-        Text("Refresh competition")
     }
     if (summary.isOpen) {
         CompetitionGameForm(summary, model.busy, model::addCompetitionGame)
@@ -201,64 +215,85 @@ private fun CompetitionGameForm(
     var target by rememberSaveable(summary.id) { mutableStateOf(11) }
     val first = summary.roster.find { it.id == firstId }
     val second = summary.roster.find { it.id == secondId }
-    Text("Add a game", style = MaterialTheme.typography.titleMedium)
-    CompetitionPicker(
-        label = "First player",
-        selection = first?.displayName,
-        options = summary.roster.filterNot { it.id == secondId },
-        labelFor = Player::displayName,
-        enabled = !busy,
-        select = { firstId = it.id },
-    )
-    CompetitionPicker(
-        label = "Second player",
-        selection = second?.displayName,
-        options = summary.roster.filterNot { it.id == firstId },
-        labelFor = Player::displayName,
-        enabled = !busy,
-        select = { secondId = it.id },
-    )
-    CompetitionPicker(
-        label = "Play to",
-        selection = "$target points",
-        options = listOf(11, 21),
-        labelFor = { "$it points" },
-        enabled = !busy,
-        select = { target = it },
-    )
-    Button(
-        onClick = {
-            if (first != null && second != null && first.id != second.id) {
-                addGame(CompetitionGameSetup(first.id, second.id, target))
+    Card(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(UchihaTokens.spaceLarge.dp),
+            verticalArrangement = Arrangement.spacedBy(UchihaTokens.spaceSmall.dp),
+        ) {
+            Text("Add a game", style = MaterialTheme.typography.titleMedium)
+            CompetitionPicker(
+                label = "First player",
+                selection = first?.displayName.orEmpty(),
+                options = summary.roster.filterNot { it.id == secondId },
+                enabled = !busy,
+                select = { firstId = it.id },
+            )
+            CompetitionPicker(
+                label = "Second player",
+                selection = second?.displayName.orEmpty(),
+                options = summary.roster.filterNot { it.id == firstId },
+                enabled = !busy,
+                select = { secondId = it.id },
+            )
+            Text("Play to", style = MaterialTheme.typography.labelLarge)
+            val targets = listOf(11, 21)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                targets.forEachIndexed { index, points ->
+                    SegmentedButton(
+                        selected = target == points,
+                        onClick = { target = points },
+                        enabled = !busy,
+                        shape = SegmentedButtonDefaults.itemShape(index, targets.size),
+                    ) { Text("$points points") }
+                }
             }
-        },
-        enabled = !busy && first != null && second != null && first.id != second.id,
-    ) { Text("Add game") }
+            Button(
+                onClick = {
+                    if (first != null && second != null && first.id != second.id) {
+                        addGame(CompetitionGameSetup(first.id, second.id, target))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy && first != null && second != null && first.id != second.id,
+            ) { Text("Start game") }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> CompetitionPicker(
+private fun CompetitionPicker(
     label: String,
-    selection: String?,
-    options: List<T>,
-    labelFor: (T) -> String,
+    selection: String,
+    options: List<Player>,
     enabled: Boolean,
-    select: (T) -> Unit,
+    select: (Player) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }, enabled = enabled) {
-            Text(if (selection == null) label else "$label · $selection")
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
+    ExposedDropdownMenuBox(
+        expanded = enabled && expanded,
+        onExpandedChange = { expanded = it && enabled },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        OutlinedTextField(
+            value = selection,
+            onValueChange = {},
+            label = { Text(label) },
+            readOnly = true,
+            singleLine = true,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = enabled && expanded) },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
+        )
+        ExposedDropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { player ->
                 DropdownMenuItem(
-                    text = { Text(labelFor(option)) },
+                    text = { Text(player.displayName) },
                     onClick = {
                         expanded = false
-                        select(option)
+                        select(player)
                     },
-                    enabled = enabled,
                 )
             }
         }
