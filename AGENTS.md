@@ -1,0 +1,52 @@
+# Ping Pong
+
+Use the repository root for npm, Wrangler, and emulator commands. Use `apps/android` for direct Gradle commands.
+
+## Project map
+
+- `apps/backend` contains the NestJS API, scoring rules, and authorization. The React dashboard in `apps/web` and the Compose phone app in `apps/android/mobile` both call this API. The Compose Wear OS companion lives in `apps/android/wear`.
+- `deploy/worker.js` starts the private NestJS container behind Cloudflare Access. The [Dockerfile](Dockerfile) builds the API and web dashboard into one image. `wrangler.jsonc` defines the deployment and storage bindings.
+- For product requirements, look in `openspec/specs` and check for relevant active changes in `openspec/changes`. For database transport changes, read [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Web and API
+
+Use the Node version in `.nvmrc` and npm version in `package.json`.
+
+```sh
+npm ci
+npm run dev
+npm run check
+```
+
+Run checks from a second terminal while the dev servers are running, or run them independently. Open `http://localhost:5173`. Vite proxies `/api` to NestJS on port 3000. Check `GET /api/health` for API readiness. For a production-style local build, run `npm run build` then `npm start` and visit port 3000.
+
+Use `npm run check` for formatting, types, token consistency, and tests. Use `npm test` to run the gateway tests against isolated local D1. Plain NestJS development has no Worker intercept, so `/api/db/health` reports unavailable there.
+
+For Uchiha theme changes, edit `design/uchiha/tokens.json` and run `node design/uchiha/generate.mjs` to update the generated web CSS and phone Kotlin tokens together.
+
+## Android and Wear OS
+
+Use JDK 17 or newer and SDK Platform 36. Build from the repository root with the checked-in Gradle wrapper:
+
+```sh
+(cd apps/android && ./gradlew :mobile:assembleDebug :wear:assembleDebug)
+```
+
+The APKs are in each module's `build/outputs/apk/debug` directory. Run `:mobile:lintDebug` or `:wear:lintDebug` for the module you changed. Use a Wear OS device or emulator for the watch APK.
+
+For the Apple Silicon phone emulator, see [README.md](README.md#local-phone-emulator-on-apple-silicon) for SDK and JDK prerequisites. Run `./apps/android/emulator setup` to create the Pixel 6 API 35 AVD with laptop keyboard input. Run `./apps/android/emulator start` in one terminal. When the Android home screen appears, run `./apps/android/emulator install` in another terminal to build, install, and launch the app.
+
+The phone app uses the deployed API origin defined in `PingPongApi.kt`. For a sign-in check, pass an official Firefox ARM64 APK to `./apps/android/emulator install` to set the default browser. Verify that sign-in returns to the app and that the signed-in app can reach the API. See [README.md](README.md#verify-android-managed-oauth-in-staging) for Cloudflare Managed OAuth setup and discovery checks.
+
+## Cloudflare deployment
+
+Use the [Cloudflare deployment instructions](README.md#private-cloudflare-deployment) for first-time account and Access setup. Start Docker and authenticate Wrangler in the target account. Check that `wrangler.jsonc` points to the intended D1 database and private R2 bucket. The Worker owns the `DB` and `AVATARS` bindings. The container reaches their gateways through private outbound HTTP intercepts with public internet egress disabled. D1 stores avatar references and R2 stores the photo objects.
+
+Apply new D1 migrations before deploying code that needs the new schema, then deploy the Worker and container:
+
+```sh
+npx wrangler@4.170.0 d1 migrations apply DB --remote
+npx wrangler@4.170.0 deploy
+```
+
+For local migration work, use `--local`. After deploying, verify that unauthenticated browser traffic reaches Cloudflare Access. Sign in and check the dashboard, `/api/health`, and `/api/db/health`. For avatar changes, upload a photo and verify that it survives a reload. Keep Access credentials and tester identities out of the repository.
