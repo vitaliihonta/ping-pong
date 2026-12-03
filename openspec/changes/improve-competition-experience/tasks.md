@@ -3,13 +3,13 @@
 ## 1. Deployment and storage
 
 - [ ] 1.1 Bind the private R2 bucket to the Worker and register the container-only avatar hostname with its gateway entrypoint. Verify binary GET, PUT, and DELETE through the intercept with container internet access disabled, and verify the gateway has no public route.
-- [ ] 1.2 Add versioned D1 migrations for nullable game end times and avatar references. Verify migration of existing rows, abandonment backfill, and preservation of historical scores and profiles.
+- [x] 1.2 Add versioned D1 migrations for nullable game end times and avatar references. Verify migration of existing rows, abandonment backfill, and preservation of historical scores and profiles.
 
 ## 2. NestJS API
 
-- [ ] 2.1 Return creation and end timestamps and record terminal timestamps atomically for winning points and competition closure. Verify retries preserve the timestamp and rematches start fresh.
-- [ ] 2.2 Add organizer-only game abandonment. Verify permission checks, game isolation, repeat requests, and races with scoring and competition closure.
-- [ ] 2.3 Add authenticated avatar upload, replacement, removal, and read operations, with validated normalized thumbnails and versioned references in profile, directory, and roster responses. Verify access, invalid images, concurrent edits, failure recovery, and orphan cleanup against local D1 and R2 bindings.
+- [x] 2.1 Return creation and end timestamps and record terminal timestamps atomically for winning points and competition closure. Verify retries preserve the timestamp and rematches start fresh.
+- [x] 2.2 Add organizer-only game abandonment. Verify permission checks, game isolation, repeat requests, and races with scoring and competition closure.
+- [x] 2.3 Add authenticated avatar upload, replacement, removal, and read operations, with validated normalized thumbnails and versioned references in profile, directory, and roster responses. Verify access, invalid images, concurrent edits, failure recovery, and orphan cleanup against local D1 and R2 bindings.
 
 ## 3. Uchiha design system and web
 

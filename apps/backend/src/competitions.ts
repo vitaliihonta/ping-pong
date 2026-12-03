@@ -26,7 +26,7 @@ import {
   type RosterRow,
 } from "./competition-queries.ts";
 import { Database } from "./database.ts";
-import { identityHeader, Players } from "./players.ts";
+import { identityHeader, Players, publicPlayer } from "./players.ts";
 import { queries } from "./queries.ts";
 
 class NewCompetition {
@@ -60,16 +60,16 @@ class AwardPoint {
   actionId!: string;
 }
 
-function publicPlayer(row: RosterRow) {
-  return { id: row.id, displayName: row.display_name };
-}
-
 function competitionView(row: CompetitionRow, roster: RosterRow[]) {
   return {
     id: row.id,
     name: row.name,
     type: row.type,
-    organizer: { id: row.organizer_id, displayName: row.organizer_name },
+    organizer: publicPlayer({
+      id: row.organizer_id,
+      display_name: row.organizer_name,
+      avatar_key: row.organizer_avatar_key,
+    }),
     roster: roster.map(publicPlayer),
     createdAt: row.created_at,
     endedAt: row.ended_at,
@@ -87,6 +87,7 @@ function gameView(game: CompetitionGameRow) {
     competitionId: game.competition_id,
     creatorId: game.creator_id,
     createdAt: game.created_at,
+    endedAt: game.ended_at,
     target: game.target,
     status: game.status,
     tied,
@@ -354,6 +355,41 @@ export class CompetitionsController {
       );
     }
     return gameView(updated);
+  }
+
+  @Post(":id/games/:gameId/abandon")
+  @HttpCode(200)
+  async abandon(
+    @Headers(identityHeader) identity: string | undefined,
+    @Param("id") id: string,
+    @Param("gameId") gameId: string,
+  ) {
+    const organizer = await this.players.require(identity);
+    const [competition] = await this.database.query(
+      competitionQueries.find(id).compile(queries),
+    );
+    requireOrganizer(requireCompetition(competition), organizer.id);
+    const [[abandoned], [current]] = await this.database.batch([
+      competitionQueries
+        .abandonGame(id, gameId, organizer.id, new Date().toISOString())
+        .compile(queries),
+      competitionQueries.game(id, gameId).compile(queries),
+    ]);
+    if (!current) {
+      throw apiError(
+        404,
+        "COMPETITION_GAME_NOT_FOUND",
+        "The game does not exist in this competition.",
+      );
+    }
+    if (abandoned || current.status === "abandoned") {
+      return gameView(abandoned ?? current);
+    }
+    throw apiError(
+      409,
+      "GAME_NOT_IN_PROGRESS",
+      "This game is no longer in progress.",
+    );
   }
 
   @Post(":id/end")

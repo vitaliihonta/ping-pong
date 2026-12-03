@@ -6,6 +6,7 @@ type CompetitionRow = {
   type: "free-form";
   organizer_id: string;
   organizer_name: string;
+  organizer_avatar_key: string | null;
   created_at: string;
   ended_at: string | null;
 };
@@ -14,6 +15,7 @@ type RosterRow = {
   competition_id: string;
   id: string;
   display_name: string;
+  avatar_key: string | null;
 };
 
 export type CompetitionGameRow = {
@@ -28,14 +30,15 @@ export type CompetitionGameRow = {
   second_score: number;
   status: "in_progress" | "finished" | "abandoned";
   winner_id: string | null;
+  ended_at: string | null;
 };
 
 const competitionView = sql`
-  SELECT s.*, p.display_name AS organizer_name
+  SELECT s.*, p.display_name AS organizer_name, p.avatar_key AS organizer_avatar_key
   FROM competitions AS s JOIN players AS p ON p.id = s.organizer_id`;
 
 const rosterView = sql`
-  SELECT r.competition_id, p.id, p.display_name
+  SELECT r.competition_id, p.id, p.display_name, p.avatar_key
   FROM competition_roster AS r JOIN players AS p ON p.id = r.player_id`;
 
 const rosterOrder = sql`ORDER BY p.display_name, p.id`;
@@ -103,7 +106,11 @@ export const competitionQueries = {
     ON CONFLICT (game_id, action_id) DO NOTHING`,
   // Run immediately after addPointAction in the same batch. Only a new
   // action may increment the score, even when two identical requests race.
-  applyPoint: (gameId: string, playerId: string) => sql`
+  applyPoint: (
+    gameId: string,
+    playerId: string,
+    endedAt = new Date().toISOString(),
+  ) => sql`
     WITH scores AS (
       SELECT target, first_score + (first_player_id = ${playerId}) AS first,
              second_score + (second_player_id = ${playerId}) AS second
@@ -115,7 +122,8 @@ export const competitionQueries = {
     UPDATE competition_games
     SET first_score = outcome.first, second_score = outcome.second,
         status = CASE WHEN outcome.won THEN 'finished' ELSE 'in_progress' END,
-        winner_id = CASE WHEN outcome.won THEN ${playerId} END
+        winner_id = CASE WHEN outcome.won THEN ${playerId} END,
+        ended_at = CASE WHEN outcome.won THEN ${endedAt} END
     FROM outcome
     WHERE id = ${gameId} AND changes() = 1`,
   pointAction: (gameId: string, actionId: string) => sql<{ player_id: string }>`
@@ -123,9 +131,23 @@ export const competitionQueries = {
   end: (id: string, organizerId: string, endedAt: string) => sql`
     UPDATE competitions SET ended_at = ${endedAt}
     WHERE id = ${id} AND organizer_id = ${organizerId} AND ended_at IS NULL`,
+  abandonGame: (
+    id: string,
+    gameId: string,
+    organizerId: string,
+    endedAt: string,
+  ) => sql<CompetitionGameRow>`
+    UPDATE competition_games SET status = 'abandoned', ended_at = ${endedAt}
+    WHERE id = ${gameId} AND competition_id = ${id} AND status = 'in_progress'
+      AND EXISTS (
+        SELECT 1 FROM competitions WHERE id = ${id}
+          AND organizer_id = ${organizerId} AND ended_at IS NULL
+      )
+    RETURNING *`,
   // Only the transaction that ends the competition can abandon its active games.
   abandonGames: (id: string) => sql`
-    UPDATE competition_games SET status = 'abandoned'
+    UPDATE competition_games SET status = 'abandoned',
+      ended_at = (SELECT ended_at FROM competitions WHERE id = ${id})
     WHERE competition_id = ${id} AND status = 'in_progress' AND changes() = 1`,
 };
 

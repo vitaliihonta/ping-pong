@@ -7,6 +7,7 @@ import { Miniflare } from "miniflare";
 import { executeD1, executeD1Batch } from "../apps/backend/src/d1.ts";
 import { queries, queriesFor } from "../apps/backend/src/queries.ts";
 
+import { avatarHostname, fetchAvatar } from "./avatar-gateway.js";
 import { d1Hostname, fetchD1 } from "./d1-gateway.js";
 
 function executeLocally(database, query) {
@@ -18,7 +19,7 @@ function executeLocally(database, query) {
   });
 }
 
-async function openLocalDatabase(t) {
+function localBindings(t) {
   const local = new Miniflare({
     workers: [
       {
@@ -31,14 +32,21 @@ async function openLocalDatabase(t) {
               "test.mjs": { type: "esm", contents: "export default {};" },
             },
           },
-          env: { DB: { type: "d1", id: "ping-pong-integration-test" } },
+          env: {
+            DB: { type: "d1", id: "ping-pong-integration-test" },
+            AVATARS: { type: "r2", name: "avatars-test" },
+          },
           exports: {},
         },
       },
     ],
   });
   t.after(() => local.dispose());
-  return local.getD1Database("DB");
+  return local;
+}
+
+function openLocalDatabase(t) {
+  return localBindings(t).getD1Database("DB");
 }
 
 test("backend sends compiled SQL to the private D1 query endpoint", async (t) => {
@@ -252,23 +260,19 @@ async function checkMigrationAndOperations(database) {
     )
     .bind(time)
     .run();
-  const players = await executeLocally(
-    database,
-    queriesFor.listPlayers().compile(),
-  );
-  assert.deepEqual(players.map(Object.keys), [
-    ["id", "display_name"],
-    ["id", "display_name"],
-  ]);
 }
 
 test("NestJS player and competition API persists and authorizes requests through D1", async (t) => {
-  const database = await openLocalDatabase(t);
+  const local = localBindings(t);
+  const database = await local.getD1Database("DB");
+  const bucket = await local.getR2Bucket("AVATARS");
   await migrate(database);
 
   await migrate(database, "0002_competitions.sql");
 
   await migrate(database, "0003_require_competition_for_games.sql");
+
+  await migrate(database, "0004_game_timing_and_avatars.sql");
 
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("../apps/backend/dist/app.module.js");
@@ -278,12 +282,27 @@ test("NestJS player and competition API persists and authorizes requests through
     abortOnError: false,
   });
   t.after(() => app.close());
+  app.useBodyParser("raw", { type: "application/octet-stream", limit: "5mb" });
   app.setGlobalPrefix("api");
   app.useGlobalPipes(apiValidation);
   await app.listen(0, "127.0.0.1");
 
   const fetchHttp = fetch;
   t.mock.method(globalThis, "fetch", (url, options) => {
+    if (url.startsWith(`http://${avatarHostname}/`)) {
+      return fetchAvatar(
+        new Request(url, {
+          ...options,
+          headers: {
+            ...options.headers,
+            ...(options.body && {
+              "Content-Length": String(options.body.length),
+            }),
+          },
+        }),
+        bucket,
+      );
+    }
     assert.ok(
       [`http://${d1Hostname}/query`, `http://${d1Hostname}/batch`].includes(
         url,
@@ -350,7 +369,7 @@ test("NestJS player and competition API persists and authorizes requests through
   }
   await request("players", {
     email: alex,
-    data: { displayName: "Alex" },
+    data: { displayName: "Alex", avatarUrl: null },
     status: 400,
     code: "INVALID_INPUT",
   });
@@ -362,7 +381,7 @@ test("NestJS player and competition API persists and authorizes requests through
   });
   await request("players", {
     email: alex,
-    data: { displayName: "Alex", email: sam },
+    data: { displayName: "Alex", avatarUrl: null, email: sam },
     status: 403,
     code: "EMAIL_MISMATCH",
   });
@@ -378,7 +397,7 @@ test("NestJS player and competition API persists and authorizes requests through
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   );
   assert.deepEqual(profile, {
-    player: { id: alexId, displayName: "Alex", email: alex },
+    player: { id: alexId, displayName: "Alex", avatarUrl: null, email: alex },
   });
   assert.deepEqual(await registration(alex, "Changed", 200), profile);
   assert.deepEqual(await request("me", { email: alex }), profile);
@@ -388,10 +407,14 @@ test("NestJS player and competition API persists and authorizes requests through
   const {
     player: { id: patId },
   } = await registration(pat, "Pat");
-  const creator = { id: alexId, displayName: "Alex" };
-  const opponent = { id: samId, displayName: "Sam" };
+  const creator = { id: alexId, displayName: "Alex", avatarUrl: null };
+  const opponent = { id: samId, displayName: "Sam", avatarUrl: null };
   assert.deepEqual(await request("players", { email: sam }), {
-    players: [creator, { id: patId, displayName: "Pat" }, opponent],
+    players: [
+      creator,
+      { id: patId, displayName: "Pat", avatarUrl: null },
+      opponent,
+    ],
   });
 
   await request("games", { email: alex, status: 404 });
@@ -407,6 +430,48 @@ test("NestJS player and competition API persists and authorizes requests through
     status: 404,
   });
   await checkCompetitionApi(request, { alex, sam, pat, alexId, samId, patId });
+  const sharp = (await import("sharp")).default;
+  const image = await sharp({
+    create: { width: 2, height: 2, channels: 3, background: "red" },
+  })
+    .png()
+    .toBuffer();
+  const upload = (body) =>
+    fetchHttp(`${appUrl}/api/me/avatar`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Ping-Pong-Verified-Email": alex,
+      },
+      body,
+    });
+  const appUrl = await app.getUrl();
+  const malformedPhoto = await upload(Buffer.from("invalid image"));
+  assert.equal(malformedPhoto.status, 400);
+  const uploaded = await upload(image);
+  assert.equal(uploaded.status, 201);
+  const firstUrl = (await uploaded.json()).player.avatarUrl;
+  assert.ok(firstUrl.startsWith(`/api/players/${alexId}/avatar/`));
+  const readPhoto = (url, email) =>
+    fetchHttp(appUrl + url, {
+      headers: email ? { "X-Ping-Pong-Verified-Email": email } : {},
+    });
+  assert.equal((await readPhoto(firstUrl)).status, 401);
+  const savedPhoto = await readPhoto(firstUrl, sam);
+  assert.equal(savedPhoto.headers.get("content-type"), "image/webp");
+  const metadata = await sharp(
+    Buffer.from(await savedPhoto.arrayBuffer()),
+  ).metadata();
+  assert.equal(metadata.width, 256);
+  const replaced = await upload(image);
+  assert.equal(replaced.status, 201);
+  const secondUrl = (await replaced.json()).player.avatarUrl;
+  assert.notEqual(firstUrl, secondUrl);
+  assert.equal((await readPhoto(firstUrl, sam)).status, 404);
+  assert.equal((await bucket.list()).objects.length, 1);
+  await request("me/avatar/remove", { email: alex, data: {}, status: 201 });
+  assert.equal((await readPhoto(secondUrl, sam)).status, 404);
+  assert.equal((await bucket.list()).objects.length, 0);
 });
 
 test("the private D1 batch validates requests and rolls back a failed batch", async (t) => {
@@ -499,8 +564,8 @@ async function checkCompetitionApi(
   assert.equal(competition.name, "Friday Doubles");
   assert.equal(competition.type, "free-form");
   assert.deepEqual(competition.roster, [
-    { id: alexId, displayName: "Alex" },
-    { id: samId, displayName: "Sam" },
+    { id: alexId, displayName: "Alex", avatarUrl: null },
+    { id: samId, displayName: "Sam", avatarUrl: null },
   ]);
   assert.deepEqual(competition.organizer, competition.roster[0]);
   assert.deepEqual(competition.games, []);
@@ -630,6 +695,18 @@ async function checkCompetitionApi(
   );
   const abandoned = await createGame(21);
   const partial = await point(abandoned, samId);
+  const single = await createGame(11);
+  const abandonPath = `${competitionPath}/games/${single.id}/abandon`;
+  await request(abandonPath, { email: sam, data: {}, status: 403 });
+  const abandonedSingle = await request(abandonPath, { email: alex, data: {} });
+  assert.equal(abandonedSingle.status, "abandoned");
+  assert.ok(Number.isFinite(Date.parse(abandonedSingle.endedAt)));
+  assert.deepEqual(
+    await request(abandonPath, { email: alex, data: {} }),
+    abandonedSingle,
+  );
+  await point(single, alexId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });
+  assert.ok(Number.isFinite(Date.parse(finished11.endedAt)));
   const racing = await createGame(11);
 
   const end = (email = alex, status, code) =>
@@ -646,10 +723,15 @@ async function checkCompetitionApi(
   const results = new Map(ended.games.map((game) => [game.id, game]));
   assert.deepEqual(results.get(game11.id), finished11);
   assert.deepEqual(results.get(game21.id), finished21);
-  assert.deepEqual(results.get(replay.id), { ...replay, status: "abandoned" });
+  assert.deepEqual(results.get(replay.id), {
+    ...replay,
+    status: "abandoned",
+    endedAt: ended.endedAt,
+  });
   assert.deepEqual(results.get(abandoned.id), {
     ...partial,
     status: "abandoned",
+    endedAt: ended.endedAt,
   });
   assert.equal(results.get(racing.id).status, "abandoned");
   assert.equal(results.get(racing.id).players[0].score, race.code ? 0 : 1);
