@@ -11,16 +11,30 @@ import { playersQuery } from "@/entities/player/api";
 import { Loading, RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
 
-function CreateCompetitionForm() {
+function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
   const players = useQuery(playersQuery);
   const [name, setName] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState([organizerId]);
   const client = useQueryClient();
   const navigate = useNavigate();
   const roster = players.data?.players ?? [];
-  const selectedIds = roster
-    .filter((player) => selected.includes(player.id))
-    .map((player) => player.id);
+  const selectedPlayers = roster.filter((player) =>
+    selected.includes(player.id),
+  );
+  const selectedIds = selectedPlayers.map((player) => player.id);
+  const [first, second] = selectedPlayers;
+  const suggestions = [
+    new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+      new Date(),
+    ),
+  ];
+  if (first && second) {
+    suggestions.push(
+      selectedPlayers.length === 2
+        ? `${first.displayName} vs ${second.displayName}`
+        : `${first.displayName}, ${second.displayName} +${selectedPlayers.length - 2}`,
+    );
+  }
   const create = useMutation({
     mutationFn: createCompetition,
     onSuccess: (competition) => {
@@ -67,6 +81,22 @@ function CreateCompetitionForm() {
               required
             />
           </label>
+          <fieldset
+            aria-label="Suggested competition names"
+            className="flex flex-wrap gap-2"
+          >
+            {suggestions.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                className="min-h-11 max-w-full rounded-md border px-3 text-left text-sm wrap-anywhere hover:bg-secondary"
+                disabled={create.isPending}
+                onClick={() => setName(suggestion)}
+              >
+                {suggestion}
+              </button>
+            ))}
+          </fieldset>
           <fieldset disabled={create.isPending}>
             <legend className="mb-1 text-sm font-medium">
               Choose at least two players
@@ -110,12 +140,12 @@ function CreateCompetitionForm() {
   );
 }
 
-export function CompetitionsPage() {
+export function CompetitionsPage({ organizerId }: { organizerId: string }) {
   const competitions = useQuery(competitionsQuery);
   return (
     <section className="space-y-4">
       <h1 className="text-2xl font-semibold">Competitions</h1>
-      <CreateCompetitionForm />
+      <CreateCompetitionForm key={organizerId} organizerId={organizerId} />
       {competitions.isPending ? (
         <Loading>Loading competitions…</Loading>
       ) : competitions.isError ? (

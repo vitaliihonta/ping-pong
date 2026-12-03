@@ -217,7 +217,11 @@ function EndCompetition({ competition }: { competition: Competition }) {
 
 export function CompetitionDetail({ playerId }: { playerId: string }) {
   return (
-    <CompetitionView backTo="/competitions" backLabel="Back to competitions">
+    <CompetitionView
+      backTo="/competitions"
+      backLabel="Back to competitions"
+      compactBack
+    >
       {(competition) => (
         <>
           <div className="flex flex-wrap items-center gap-2">

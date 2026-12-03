@@ -71,7 +71,10 @@ function ProductApp() {
           <Registration key={me.data.email} email={me.data.email} />
         ) : (
           <Routes>
-            <Route path="/competitions" element={<CompetitionsPage />} />
+            <Route
+              path="/competitions"
+              element={<CompetitionsPage organizerId={me.data.player.id} />}
+            />
             <Route
               path="/competitions/:id"
               element={<CompetitionDetail playerId={me.data.player.id} />}

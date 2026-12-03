@@ -89,7 +89,7 @@ internal fun PingPongScreen(model: PingPongModel) {
                 }
                 profile == null -> Registration(account.email, model.busy, model::register)
                 page == PingPongModel.Page.Players -> Directory(model, profile)
-                page == PingPongModel.Page.Competitions -> Competitions(model)
+                page == PingPongModel.Page.Competitions -> Competitions(model, profile)
                 page == PingPongModel.Page.CompetitionDetail -> CompetitionDetailScreen(model, profile)
                 page == PingPongModel.Page.Scoreboard -> CompetitionScoreboard(model, profile)
             }

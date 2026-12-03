@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -60,15 +62,18 @@ import androidx.compose.ui.unit.sp
 import android.provider.Settings
 import kotlinx.coroutines.delay
 import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-internal fun Competitions(model: PingPongModel) {
+internal fun Competitions(model: PingPongModel, profile: Player) {
     Text("Competitions", style = MaterialTheme.typography.titleLarge)
-    model.players?.let { CreateCompetitionForm(it, model.busy, model::createCompetition) }
+    model.players?.let { CreateCompetitionForm(it, profile.id, model.busy, model::createCompetition) }
     OutlinedButton(
         onClick = { model.show(PingPongModel.Page.Competitions) },
         enabled = !model.busy,
@@ -95,12 +100,14 @@ internal fun Competitions(model: PingPongModel) {
 @Composable
 private fun CreateCompetitionForm(
     players: List<Player>,
+    organizerId: String,
     busy: Boolean,
     create: (String, List<String>) -> Unit,
 ) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    val roster = players.filter { it.id in selected }.map { it.id }
+    var name by rememberSaveable(organizerId) { mutableStateOf("") }
+    var selected by rememberSaveable(organizerId) { mutableStateOf(arrayListOf(organizerId)) }
+    val selectedPlayers = players.filter { it.id in selected }
+    val roster = selectedPlayers.map { it.id }
     Text("Create a competition", style = MaterialTheme.typography.titleMedium)
     if (players.size < 2) {
         Text("At least two players must register to create a competition.")
@@ -114,6 +121,15 @@ private fun CreateCompetitionForm(
         enabled = !busy,
         modifier = Modifier.fillMaxWidth(),
     )
+    val dateSuggestion = LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    TextButton(onClick = { name = dateSuggestion }, enabled = !busy) { Text(dateSuggestion) }
+    if (selectedPlayers.size >= 2) {
+        val first = selectedPlayers[0].displayName
+        val second = selectedPlayers[1].displayName
+        val suggestion = if (selectedPlayers.size == 2) "$first vs $second"
+            else "$first, $second +${selectedPlayers.size - 2}"
+        TextButton(onClick = { name = suggestion }, enabled = !busy) { Text(suggestion) }
+    }
     Text("Choose at least two players")
     players.forEach { player ->
         val checked = player.id in selected
@@ -148,11 +164,13 @@ internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
     val competition = model.competition ?: return
     val summary = competition.summary
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(
+        IconButton(
             onClick = { model.show(PingPongModel.Page.Competitions) },
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.semantics { contentDescription = "Back to competitions" },
             enabled = !model.busy,
-        ) { Text("Back to competitions") }
+        ) {
+            Text("←", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.headlineSmall)
+        }
         TextButton(onClick = model::refreshCompetition, enabled = !model.busy) { Text("Refresh") }
     }
     Row(

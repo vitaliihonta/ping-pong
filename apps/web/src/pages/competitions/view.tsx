@@ -7,10 +7,12 @@ import { Loading, RequestError } from "@/shared/ui/request-state";
 export function CompetitionView({
   backTo,
   backLabel,
+  compactBack = false,
   children,
 }: {
   backTo: string;
   backLabel: string;
+  compactBack?: boolean;
   children: (competition: Competition) => ReactNode;
 }) {
   const { id = "" } = useParams();
@@ -20,9 +22,14 @@ export function CompetitionView({
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <Link
           to={backTo}
-          className="inline-flex min-h-11 items-center underline"
+          aria-label={compactBack ? backLabel : undefined}
+          className={
+            compactBack
+              ? "inline-flex size-11 items-center justify-center rounded-md border text-2xl hover:bg-secondary"
+              : "inline-flex min-h-11 items-center underline"
+          }
         >
-          {backLabel}
+          {compactBack ? <span aria-hidden="true">←</span> : backLabel}
         </Link>
         {query.data && (
           <button
