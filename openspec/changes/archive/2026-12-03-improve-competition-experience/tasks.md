@@ -2,7 +2,7 @@
 
 ## 1. Deployment and storage
 
-- [ ] 1.1 Bind the private R2 bucket to the Worker and register the container-only avatar hostname with its gateway entrypoint. Verify binary GET, PUT, and DELETE through the intercept with container internet access disabled, and verify the gateway has no public route.
+- [x] 1.1 Bind the private R2 bucket to the Worker and register the container-only avatar hostname with its gateway entrypoint. Verify binary GET, PUT, and DELETE through the intercept with container internet access disabled, and verify the gateway has no public route.
 - [x] 1.2 Add versioned D1 migrations for nullable game end times and avatar references. Verify migration of existing rows, abandonment backfill, and preservation of historical scores and profiles.
 
 ## 2. NestJS API
@@ -21,12 +21,12 @@
 
 ## 4. Android
 
-- [ ] 4.1 Map the generated Uchiha tokens into Compose theme and status roles and apply the approved competition and scoreboard presentation, including photo display with initials fallback. Verify on a phone emulator at standard and larger text sizes.
-- [ ] 4.2 Add profile photo selection and removal using the authenticated API. Verify saved avatars survive relaunch.
-- [ ] 4.3 Open the scoreboard after game creation and add timer, abandonment confirmation, and winner treatment. Verify scoring, rematch, and animations-disabled behavior on an emulator.
-- [ ] 4.4 Install mobile and Wear OS launcher assets. Verify icon masking and launch on both targets and confirm the existing pairing flow works.
+- [x] 4.1 Map the generated Uchiha tokens into Compose theme and status roles and apply the approved competition and scoreboard presentation, including photo display with initials fallback. Verify on a phone emulator at standard and larger text sizes.
+- [x] 4.2 Add profile photo selection and removal using the authenticated API. Verify saved avatars survive relaunch.
+- [x] 4.3 Open the scoreboard after game creation and add timer, abandonment confirmation, and winner treatment. Verify scoring, rematch, and animations-disabled behavior on an emulator.
+- [x] 4.4 Install mobile and Wear OS launcher assets. Verify icon masking and launch on both targets and confirm the existing pairing flow works.
 
 ## 5. Cross-client verification
 
-- [ ] 5.1 Upload and replace an avatar on one client and verify it after refresh on the other. Remove it and verify initials on both.
-- [ ] 5.2 Create two games on one client, open both on the other, finish one and abandon the other as organizer. Verify saved scores, elapsed times, competition status, and a fresh rematch timer across both clients.
+- [x] 5.1 Upload and replace an avatar on one client and verify it after refresh on the other. Remove it and verify initials on both.
+- [x] 5.2 Create two games on one client, open both on the other, finish one and abandon the other as organizer. Verify saved scores, elapsed times, competition status, and a fresh rematch timer across both clients.
