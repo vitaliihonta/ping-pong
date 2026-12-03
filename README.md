@@ -1,12 +1,11 @@
 # Ping Pong
 
-A scaffold for native phone and watch apps and a TypeScript backend and web dashboard.
+A scaffold for native Android phone and Wear OS apps and a TypeScript backend and responsive web dashboard. Use the web app in your iPhone browser.
 
 | Path                  | Project                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------ |
 | `apps/backend`        | NestJS HTTP API                                                                      |
 | `apps/web`            | React dashboard with Vite, React Router, TanStack Query, Tailwind CSS, and shadcn/ui |
-| `apps/apple`          | Xcode project with an iPhone app and an embedded watchOS companion, both in SwiftUI  |
 | `apps/android/mobile` | Android phone app in Kotlin and Jetpack Compose                                      |
 | `apps/android/wear`   | Wear OS companion for Galaxy Watch in Kotlin and Compose for Wear OS                 |
 
@@ -72,12 +71,6 @@ database ID. Deploy with `npx wrangler@4.170.0 deploy`, then open
 `/api/db/health` on the deployed site after signing in. The endpoint should
 return `{"status":"ok"}`. The Worker executes that query through D1, and
 `/api/health` still checks the NestJS container.
-
-## iPhone and Apple Watch
-
-Open `apps/apple/PingPong.xcodeproj` on a Mac with Xcode and both platform SDKs installed. Use the **PingPong** scheme for iPhone or **PingPongWatch** for a compatible watch simulator paired with an iPhone simulator. The deployment targets are iOS 17 and watchOS 10.
-
-For physical devices, select your Apple development team for both targets and replace the example `PING_PONG_BUNDLE_ID` in the project build settings. The Watch app's bundle ID and companion reference are derived from that setting.
 
 ## Android and Galaxy Watch
 

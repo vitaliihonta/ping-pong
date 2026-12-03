@@ -8,13 +8,8 @@ dist/
 .npmrc
 *.tsbuildinfo
 
-# macOS and Xcode
+# macOS
 .DS_Store
-DerivedData/
-xcuserdata/
-*.xcuserstate
-*.xcarchive/
-*.ipa
 
 # Android and Gradle
 .gradle/
@@ -29,11 +24,9 @@ key.properties
 *.apk
 *.aab
 
-# Private keys, signing identities, and provisioning profiles
+# Private keys and signing identities
 .aws/
 *.key
 *.pem
 *.p12
 *.pfx
-*.mobileprovision
-*.provisionprofile
