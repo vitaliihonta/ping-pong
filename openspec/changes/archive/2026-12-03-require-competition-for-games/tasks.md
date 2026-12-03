@@ -19,5 +19,5 @@
 
 ## 4. End-to-end verification
 
-- [ ] 4.1 Against the upgraded API, create a named competition on web and verify it on Android phone. Create another competition on Android phone and verify it on web.
-- [ ] 4.2 Create, score, and rematch a competition game across clients, verify its saved result, and confirm the paired Wear OS flow still works.
+- [x] 4.1 Against the upgraded API, create a named competition on web and verify it on Android phone. Create another competition on Android phone and verify it on web.
+- [x] 4.2 Create, score, and rematch a competition game across clients, verify its saved result, and confirm the paired Wear OS flow still works.

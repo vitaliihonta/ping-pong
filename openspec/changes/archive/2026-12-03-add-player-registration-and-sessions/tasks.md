@@ -18,15 +18,15 @@
 - [x] 3.1 Add registration, the directory, and game list and detail views. Verify the app routes a newly authenticated account to registration and loads both testers after registration.
 - [x] 3.2 Add game creation and closure forms. Verify successful saves refresh the views and recoverable errors preserve the form input.
 
-- [ ] 3.3 Verify sign-in, registration, directory browsing, and game forms in Safari on iPhone. Check that controls and both score fields remain usable at phone widths with the on-screen keyboard open.
+- [x] 3.3 Verify sign-in, registration, directory browsing, and game forms in Safari on iPhone. Check that controls and both score fields remain usable at phone widths with the on-screen keyboard open.
 
 ## 4. Android
 
-- [ ] 4.1 Add Compose sign-in, registration, and directory views. Verify a returning account loads its existing profile on Android.
-- [ ] 4.2 Add game browsing, creation, and closure. Verify the owner can save both scores and another player sees the closed result.
+- [x] 4.1 Add Compose sign-in, registration, and directory views. Verify a returning account loads its existing profile on Android.
+- [x] 4.2 Add game browsing, creation, and closure. Verify the owner can save both scores and another player sees the closed result.
 
 ## 5. Cross-app verification
 
-- [ ] 5.1 Register the Android tester in the native Android app and the iPhone tester in Safari, then verify both profiles on both clients.
-- [ ] 5.2 Have the Android tester start a game with the iPhone tester. Verify the iPhone tester sees the open game in the web app and cannot close it.
-- [ ] 5.3 Have the Android tester close the game with both final scores. Refresh both clients and verify the same closed result. Verify the web app can also create and close a game owned by its signed-in player.
+- [x] 5.1 Register the Android tester in the native Android app and the iPhone tester in Safari, then verify both profiles on both clients.
+- [x] 5.2 Have the Android tester start a game with the iPhone tester. Verify the iPhone tester sees the open game in the web app and cannot close it.
+- [x] 5.3 Have the Android tester close the game with both final scores. Refresh both clients and verify the same closed result. Verify the web app can also create and close a game owned by its signed-in player.
