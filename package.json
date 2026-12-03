@@ -1,13 +1,29 @@
 {
   "name": "ping-pong",
   "private": true,
-  "workspaces": ["apps/backend", "apps/web"],
+  "workspaces": [
+    "apps/backend",
+    "apps/web"
+  ],
   "engines": {
-    "node": "^22.12.0 || ^24.0.0"
+    "node": "^26.13.1",
+    "npm": "^11.20.0"
   },
   "scripts": {
-    "dev": "npm run build && npm run dev --workspace @ping-pong/backend --",
-    "build": "npm run build --workspace @ping-pong/web",
-    "check": "npm run check --workspaces"
+    "dev": "concurrently --kill-others --names api,web \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "npm run dev -w @ping-pong/backend",
+    "dev:web": "npm run dev -w @ping-pong/web --",
+    "build": "npm run build --workspaces",
+    "start": "npm run start -w @ping-pong/backend",
+    "check": "biome check . && npm run check --workspaces",
+    "db:check": "npm run db:check -w @ping-pong/backend"
+  },
+  "type": "module",
+  "packageManager": "npm@11.20.0",
+  "devDependencies": {
+    "@biomejs/biome": "2.6.4",
+    "@types/node": "26.6.6",
+    "concurrently": "^10.1.0",
+    "typescript": "6.0.3"
   }
 }

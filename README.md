@@ -2,21 +2,19 @@
 
 A scaffold for native phone and watch apps and a TypeScript backend and web dashboard.
 
-| Path | Project |
-| --- | --- |
-| `apps/backend` | Cloudflare Worker with a TypeScript entry point, an API health route, and static asset hosting for the dashboard |
-| `apps/web` | React and TypeScript dashboard shell built with Vite |
-| `apps/apple` | Xcode project with an iPhone app and an embedded watchOS companion, both in SwiftUI |
-| `apps/android/mobile` | Android phone app in Kotlin and Jetpack Compose |
-| `apps/android/wear` | Wear OS companion for Galaxy Watch in Kotlin and Compose for Wear OS |
+| Path                  | Project                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| `apps/backend`        | NestJS HTTP API with PostgreSQL and Kysely tooling                                   |
+| `apps/web`            | React dashboard with Vite, React Router, TanStack Query, Tailwind CSS, and shadcn/ui |
+| `apps/apple`          | Xcode project with an iPhone app and an embedded watchOS companion, both in SwiftUI  |
+| `apps/android/mobile` | Android phone app in Kotlin and Jetpack Compose                                      |
+| `apps/android/wear`   | Wear OS companion for Galaxy Watch in Kotlin and Compose for Wear OS                 |
 
-Product requirements will define scoring, voice commands, watch-to-phone data transfer, authentication, and analytics. D1 migrations can live with the Worker once the data model is defined. The phone and web dashboards will use the same API.
+Product requirements will define scoring, voice commands, watch-to-phone data transfer, authentication, and analytics. PostgreSQL migrations will live with the backend once the data model is defined. The phone and web dashboards will use the same API.
 
 ## Backend and web
 
-Use Node.js 24 LTS. Node.js 22.12 or newer within the 22.x line also works with the workspace toolchain.
-
-Open the repository root in VS Code or your preferred editor and run the following commands from that folder.
+Use Node.js 26.13.1 and npm 11.20.0. Open the repository root in your editor and run:
 
 ```sh
 npm ci
@@ -24,9 +22,20 @@ npm run check
 npm run dev
 ```
 
-Open `http://localhost:3000` for the dashboard shell. The Worker serves the built dashboard and the API from the same origin. Check `GET /api/health` for `{"status":"ok"}`. Run `npm run build` to rebuild the dashboard after editing its source. If port 3000 is occupied, use `npm run dev -- --port 3001` and open `http://localhost:3001`.
+Open `http://localhost:5173` for the dashboard. Vite proxies `/api` to NestJS on port 3000. The dashboard checks `GET /api/health`, which returns `{"status":"ok"}`. Run `npm run dev:api` and `npm run dev:web` if you prefer separate terminals. Set `PORT` before starting development to change the API port. Pass `-- --port 5174` to `npm run dev:web` to change the dashboard port.
 
-Keep local Worker secrets in `apps/backend/.dev.vars`. Keep Apple signing files and Android keystores local. If you add an `.env.example`, use placeholders for all credential values.
+To serve the built dashboard and API on the same origin, run `npm run build` followed by `npm start` and open `http://localhost:3000`.
+
+### Local PostgreSQL
+
+The health endpoint and dashboard run independently of PostgreSQL. With Docker running, start the database and verify the Kysely connection:
+
+```sh
+docker compose up -d --wait
+npm run db:check
+```
+
+The local database listens on `127.0.0.1:5433`. Set `DATABASE_URL` in your local environment to use a different connection. Run `docker compose down` to stop the service. Keep database credentials, Apple signing files, and Android keystores local. Use placeholders in any committed `.env.example`.
 
 ## iPhone and Apple Watch
 

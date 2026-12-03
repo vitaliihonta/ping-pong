@@ -3,12 +3,25 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --ip 0.0.0.0 --port 3000",
-    "check": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "dev": "nest start --watch --path tsconfig.json --entryFile index",
+    "start": "node --enable-source-maps dist/index.js",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "db:check": "node src/db/check.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.6.2",
+    "@nestjs/core": "12.6.2",
+    "@nestjs/platform-express": "12.6.2",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.15.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "kysely": "0.29.9",
+    "pg": "8.23.1"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261201.1",
-    "typescript": "^7.0.2",
-    "wrangler": "^4.170.0"
+    "@nestjs/cli": "12.0.15",
+    "@types/pg": "8.23.1"
   }
 }
