@@ -1,0 +1,21 @@
+schema: spec-driven
+
+context: |
+  Preserve the native iPhone and Apple Watch pairing in SwiftUI and the native
+  Android phone and Wear OS pairing in Kotlin and Compose.
+  Phone apps and the React web dashboard share the TypeScript Cloudflare Worker
+  API under /api. Keep the web dashboard and API on the same origin, with the
+  Worker serving the built Vite assets.
+  Place Cloudflare D1 migrations in the backend workspace if a change introduces
+  D1 persistence.
+
+rules:
+  proposal:
+    - Identify the affected phone, watch, web, and backend surfaces and call out any proposed architecture changes.
+  specs:
+    - Organize requirements by product capability. Name a platform in a requirement or scenario when its observable behavior differs.
+  design:
+    - Describe affected app boundaries and define any changed watch-to-phone or client-to-API contracts, including data ownership and failure handling.
+    - Map implementation changes to the existing workspaces and native targets.
+  tasks:
+    - Group implementation and verification by affected workspace or native target. Include an end-to-end check for changed cross-app flows.
