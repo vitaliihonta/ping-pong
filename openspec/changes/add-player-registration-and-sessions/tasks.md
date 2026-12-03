@@ -9,9 +9,9 @@
 
 ## 2. NestJS API
 
-- [ ] 2.1 Implement current-player lookup, registration, and the directory. Test access checks, repeat registration, UUID player IDs, mismatched email rejection, verified email on the player's own profile, and omission of contact details from shared responses.
-- [ ] 2.2 Implement game creation and shared list and detail reads. Verify invalid participants are rejected and a third registered test identity can read a game.
-- [ ] 2.3 Implement creator-only closure with request validation. Test participant score mapping, invalid scores, unauthorized closure, and repeated closure.
+- [x] 2.1 Implement current-player lookup, registration, and the directory. Test access checks, repeat registration, UUID player IDs, mismatched email rejection, verified email on the player's own profile, and omission of contact details from shared responses.
+- [x] 2.2 Implement game creation and shared list and detail reads. Verify invalid participants are rejected and a third registered test identity can read a game.
+- [x] 2.3 Implement creator-only closure with request validation. Test participant score mapping, invalid scores, unauthorized closure, and repeated closure.
 
 ## 3. Web
 

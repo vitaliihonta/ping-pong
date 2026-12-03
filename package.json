@@ -16,7 +16,7 @@
     "build": "npm run build --workspaces",
     "start": "npm run start -w @ping-pong/backend",
     "check": "biome check . && npm run check --workspaces && npm test",
-    "test": "node --test deploy/*.test.js"
+    "test": "npm run build -w @ping-pong/backend && node --test deploy/*.test.js"
   },
   "type": "module",
   "packageManager": "npm@11.20.0",

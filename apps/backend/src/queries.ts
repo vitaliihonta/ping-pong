@@ -48,6 +48,8 @@ export const queriesFor = {
   health: () => queries.selectNoFrom((eb) => eb.val(1).as("ready")),
   findPlayer: ({ email }: { email: string }) =>
     queries.selectFrom("players").selectAll().where("email", "=", email),
+  findPlayerById: ({ id }: { id: string }) =>
+    queries.selectFrom("players").select("id").where("id", "=", id),
   registerPlayer: ({
     id,
     email,

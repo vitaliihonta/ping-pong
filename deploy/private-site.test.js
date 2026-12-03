@@ -68,3 +68,28 @@ for (const email of [owner, tester]) {
     assert.deepEqual(await response.json(), { status: "ok" });
   });
 }
+
+test("browser API writes require a matching origin and native bearer writes can omit it", async () => {
+  const origin = "https://ping-pong.example.com";
+  for (const [headers, expected] of [
+    [{ Cookie: "CF_Authorization=session", Origin: origin }, 200],
+    [{ Cookie: "CF_Authorization=session" }, 403],
+    [
+      {
+        Cookie: "CF_Authorization=session",
+        Origin: "https://other.example.com",
+      },
+      403,
+    ],
+    [{ Authorization: "Bearer cloudflare-token" }, 200],
+  ]) {
+    const response = await fetchPrivateSite(
+      new Request(`${origin}/api/players`, { method: "POST", headers }),
+      { PING_PONG: { getByName: () => ({ fetch: () => Response.json({}) }) } },
+      accessFor(owner),
+    );
+    assert.equal(response.status, expected);
+    if (expected === 403)
+      assert.equal((await response.json()).code, "ORIGIN_MISMATCH");
+  }
+});

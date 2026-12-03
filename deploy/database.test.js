@@ -76,6 +76,11 @@ test("D1 transport rejects wrong hosts, routes, methods, and payloads", async ()
 
 test("the migration enforces player identity and valid games", async (t) => {
   const database = await openLocalDatabase(t);
+  await migrate(database);
+  await checkMigrationAndOperations(database);
+});
+
+async function migrate(database) {
   const migration = await readFile(
     new URL("./migrations/0001_players_and_games.sql", import.meta.url),
     "utf8",
@@ -86,9 +91,7 @@ test("the migration enforces player identity and valid games", async (t) => {
     .filter(Boolean)) {
     await database.prepare(statement).run();
   }
-
-  await checkMigrationAndOperations(database);
-});
+}
 
 async function checkMigrationAndOperations(database) {
   const creator = "3d13eb5e-2d38-4e51-86cd-47d1e4777a13";
@@ -149,3 +152,195 @@ async function checkMigrationAndOperations(database) {
     ["id", "display_name"],
   ]);
 }
+
+test("NestJS player and game API persists and authorizes requests through D1", async (t) => {
+  const database = await openLocalDatabase(t);
+  await migrate(database);
+
+  const { NestFactory } = await import("@nestjs/core");
+  const { AppModule } = await import("../apps/backend/dist/app.module.js");
+  const { apiValidation } = await import("../apps/backend/dist/api-errors.js");
+  const app = await NestFactory.create(AppModule, {
+    logger: false,
+    abortOnError: false,
+  });
+  t.after(() => app.close());
+  app.setGlobalPrefix("api");
+  app.useGlobalPipes(apiValidation);
+  await app.listen(0, "127.0.0.1");
+
+  const fetchHttp = fetch;
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    assert.equal(url, `http://${d1Hostname}/query`);
+    return fetchD1(new Request(url, options), database);
+  });
+
+  async function request(path, { email, data, status, code } = {}) {
+    const headers = {};
+    if (email) headers["X-Ping-Pong-Verified-Email"] = email;
+    if (data !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetchHttp(`${await app.getUrl()}/api/${path}`, {
+      headers,
+      ...(data === undefined
+        ? {}
+        : { method: "POST", body: JSON.stringify(data) }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, status ?? 200, JSON.stringify(body));
+    if (code) {
+      assert.equal(body.code, code);
+      assert.equal(typeof body.message, "string");
+    }
+    return body;
+  }
+
+  const malformed = await fetchHttp(`${await app.getUrl()}/api/players`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Ping-Pong-Verified-Email": "alex@example.com",
+    },
+    body: "{",
+  });
+  assert.equal(malformed.status, 400);
+  assert.equal((await malformed.json()).code, "INVALID_INPUT");
+
+  const alex = "alex@example.com";
+  const sam = "sam@example.com";
+  const pat = "pat@example.com";
+  const registration = (email, displayName, status = 201, identity = email) =>
+    request("players", {
+      email: identity,
+      data: { email, displayName },
+      status,
+    });
+
+  await request("me", { status: 401, code: "AUTHENTICATION_REQUIRED" });
+  assert.deepEqual(await request("me", { email: " ALEX@EXAMPLE.COM " }), {
+    player: null,
+    email: alex,
+  });
+  for (const path of ["players", "games", "games/missing"]) {
+    await request(path, {
+      email: alex,
+      status: 403,
+      code: "REGISTRATION_REQUIRED",
+    });
+  }
+  await request("players", {
+    email: alex,
+    data: { displayName: "Alex" },
+    status: 400,
+    code: "INVALID_INPUT",
+  });
+  await request("players", {
+    email: alex,
+    data: { displayName: "   ", email: alex },
+    status: 400,
+    code: "INVALID_INPUT",
+  });
+  await request("players", {
+    email: alex,
+    data: { displayName: "Alex", email: sam },
+    status: 403,
+    code: "EMAIL_MISMATCH",
+  });
+  assert.deepEqual(await request("me", { email: alex }), {
+    player: null,
+    email: alex,
+  });
+
+  const profile = await registration(" ALEX@EXAMPLE.COM ", " Alex ", 201, alex);
+  const alexId = profile.player.id;
+  assert.match(
+    alexId,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  assert.deepEqual(profile, {
+    player: { id: alexId, displayName: "Alex", email: alex },
+  });
+  assert.deepEqual(await registration(alex, "Changed", 200), profile);
+  assert.deepEqual(await request("me", { email: alex }), profile);
+  const {
+    player: { id: samId },
+  } = await registration(sam, "Sam");
+  const {
+    player: { id: patId },
+  } = await registration(pat, "Pat");
+  const creator = { id: alexId, displayName: "Alex" };
+  const opponent = { id: samId, displayName: "Sam" };
+  assert.deepEqual(await request("players", { email: sam }), {
+    players: [creator, { id: patId, displayName: "Pat" }, opponent],
+  });
+
+  const create = (data, status, code) =>
+    request("games", { email: alex, data, status, code });
+  await create({}, 400, "INVALID_INPUT");
+  await create({ opponentPlayerId: "invalid" }, 400, "INVALID_INPUT");
+  await create(
+    { opponentPlayerId: alexId.toUpperCase() },
+    400,
+    "INVALID_OPPONENT",
+  );
+  await create(
+    { opponentPlayerId: "00000000-0000-4000-8000-000000000000" },
+    404,
+    "OPPONENT_NOT_FOUND",
+  );
+  assert.deepEqual(await request("games", { email: pat }), { games: [] });
+
+  const game = await create(
+    { opponentPlayerId: samId, creatorPlayerId: patId },
+    201,
+  );
+  const path = `games/${game.id}`;
+  assert.deepEqual(game, {
+    id: game.id,
+    status: "open",
+    creator,
+    opponent,
+    startedAt: game.startedAt,
+    closedAt: null,
+    finalScore: null,
+  });
+  assert.ok(Number.isFinite(Date.parse(game.startedAt)));
+  assert.deepEqual(await request("games", { email: pat }), { games: [game] });
+  assert.deepEqual(await request(path, { email: pat }), game);
+  await request("games/missing", {
+    email: pat,
+    status: 404,
+    code: "GAME_NOT_FOUND",
+  });
+
+  const scores = { creatorScore: 11, opponentScore: 0 };
+  const close = (email, data, status, code) =>
+    request(`${path}/close`, { email, data, status, code });
+  await close(sam, scores, 403, "NOT_GAME_CREATOR");
+  for (const invalid of [
+    {},
+    { creatorScore: 11 },
+    ...[-1, 1.5, "8", null, Number.MAX_SAFE_INTEGER + 1].map(
+      (opponentScore) => ({ creatorScore: 11, opponentScore }),
+    ),
+  ]) {
+    await close(alex, invalid, 400, "INVALID_INPUT");
+  }
+  assert.deepEqual(await request(path, { email: pat }), game);
+
+  const closed = await close(alex, scores);
+  assert.deepEqual(closed, {
+    ...game,
+    status: "closed",
+    closedAt: closed.closedAt,
+    finalScore: { creator: 11, opponent: 0 },
+  });
+  assert.ok(Date.parse(closed.closedAt) >= Date.parse(game.startedAt));
+  assert.deepEqual(await close(alex, scores), closed);
+  await close(alex, { ...scores, opponentScore: 8 }, 409, "SCORE_CONFLICT");
+  await close(pat, scores, 403, "NOT_GAME_CREATOR");
+  assert.deepEqual(await request(path, { email: pat }), closed);
+  const laterGame = await create({ opponentPlayerId: patId }, 201);
+  assert.deepEqual(await request("games", { email: sam }), {
+    games: [laterGame, closed],
+  });
+});

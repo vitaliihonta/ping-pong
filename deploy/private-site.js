@@ -9,6 +9,23 @@ export async function fetchPrivateSite(request, env, ctx) {
     });
   }
 
+  const origin = request.headers.get("Origin");
+  const url = new URL(request.url);
+  if (
+    request.method === "POST" &&
+    url.pathname.startsWith("/api/") &&
+    ((origin !== null && origin !== url.origin) ||
+      (origin === null && request.headers.has("Cookie")))
+  ) {
+    return Response.json(
+      {
+        code: "ORIGIN_MISMATCH",
+        message: "Submit this request from the app origin.",
+      },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const response = await forwardToContainer(request, env, email);
   const headers = new Headers(response.headers);
 
