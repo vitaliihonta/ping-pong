@@ -67,6 +67,37 @@ internal data class Game(
     val scores: Scores?,
 )
 
+internal data class CompetitionSummary(
+    val id: String,
+    val organizer: Player,
+    val roster: List<Player>,
+    val createdAt: String,
+    val isOpen: Boolean,
+)
+
+internal data class Competition(val summary: CompetitionSummary, val games: List<CompetitionGame>)
+
+internal data class CompetitionScore(val playerId: String, val points: Long)
+
+internal enum class CompetitionGameStatus(val wireValue: String) {
+    InProgress("in_progress"),
+    Finished("finished"),
+    Abandoned("abandoned"),
+}
+
+internal data class CompetitionGame(
+    val id: String,
+    val target: Int,
+    val status: CompetitionGameStatus,
+    val tied: Boolean,
+    val winnerId: String?,
+    val scores: List<CompetitionScore>,
+)
+
+internal data class CompetitionGameSetup(val firstPlayerId: String, val secondPlayerId: String, val target: Int)
+
+internal data class PointAction(val playerId: String, val actionId: String)
+
 internal class PingPongApi(private val token: String) {
     fun me(): Account {
         val response = request("me")
@@ -95,6 +126,29 @@ internal class PingPongApi(private val token: String) {
         return request("games/${Uri.encode(id)}/close", body).toGame()
     }
 
+    fun competitions(): List<CompetitionSummary> =
+        request("competitions").getJSONArray("competitions").objects { it.toCompetitionSummary() }
+
+    fun competition(id: String): Competition = request("competitions/${Uri.encode(id)}").toCompetition()
+
+    fun createCompetition(playerIds: List<String>): Competition =
+        request("competitions", JSONObject().put("playerIds", JSONArray(playerIds))).toCompetition()
+
+    fun addCompetitionGame(id: String, setup: CompetitionGameSetup): CompetitionGame {
+        val body = JSONObject().put("firstPlayerId", setup.firstPlayerId)
+            .put("secondPlayerId", setup.secondPlayerId).put("target", setup.target)
+        return request("competitions/${Uri.encode(id)}/games", body).toCompetitionGame()
+    }
+
+    fun awardPoint(id: String, gameId: String, action: PointAction): CompetitionGame {
+        val body = JSONObject().put("playerId", action.playerId).put("actionId", action.actionId)
+        return request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/points", body)
+            .toCompetitionGame()
+    }
+
+    fun endCompetition(id: String): Competition =
+        request("competitions/${Uri.encode(id)}/end", JSONObject()).toCompetition()
+
     private fun request(path: String, body: JSONObject? = null) =
         requestJson("$apiOrigin/api/$path", "application/json", body?.toString(), token)
 }
@@ -112,3 +166,28 @@ private fun JSONObject.toGame() = Game(
 
 private fun <T> JSONArray.objects(transform: (JSONObject) -> T): List<T> =
     List(length()) { transform(getJSONObject(it)) }
+
+private fun JSONObject.toCompetitionSummary() = CompetitionSummary(
+    id = getString("id"),
+    organizer = getJSONObject("organizer").toPlayer(),
+    roster = getJSONArray("roster").objects { it.toPlayer() },
+    createdAt = getString("createdAt"),
+    isOpen = getString("status") == "open",
+)
+
+private fun JSONObject.toCompetition() = Competition(
+    summary = toCompetitionSummary(),
+    games = getJSONArray("games").objects { it.toCompetitionGame() },
+)
+
+private fun JSONObject.toCompetitionGame(): CompetitionGame {
+    val status = getString("status")
+    return CompetitionGame(
+        id = getString("id"),
+        target = getInt("target"),
+        status = CompetitionGameStatus.entries.first { it.wireValue == status },
+        tied = getBoolean("tied"),
+        winnerId = if (isNull("winnerId")) null else getString("winnerId"),
+        scores = getJSONArray("players").objects { CompetitionScore(it.getString("id"), it.getLong("score")) },
+    )
+}

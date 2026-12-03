@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 internal class PingPongModel(application: Application) : AndroidViewModel(application) {
     private val oauth = ManagedOAuth("${application.packageName}:/oauth/callback")
@@ -35,7 +36,22 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     var page by mutableStateOf(Page.Games)
         private set
 
-    enum class Page { Games, Players, Detail }
+    var competitions by mutableStateOf<List<CompetitionSummary>?>(null)
+        private set
+    var competition by mutableStateOf<Competition?>(null)
+        private set
+    private var competitionGameId by mutableStateOf<String?>(null)
+    private var unconfirmedPoints by mutableStateOf<Map<String, PointAction>>(emptyMap())
+    var savingPoint by mutableStateOf(false)
+        private set
+
+    enum class Page { Games, Players, Detail, Competitions, CompetitionDetail, Scoreboard }
+
+    val competitionGame: CompetitionGame?
+        get() = competition?.games?.find { it.id == competitionGameId }
+    val canRetryPoint: Boolean
+        get() = competitionGameId in unconfirmedPoints
+
 
     val canRetryProfile: Boolean get() = credential != null && account == null
 
@@ -95,6 +111,10 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         this.page = page
         if (page == Page.Games) loadGames()
         if (page == Page.Players) players = call { players() }
+        if (page == Page.Competitions) {
+            competitions = call { competitions() }
+            players = call { players() }
+        }
     }
 
     fun openGame(id: String) = runRequest {
@@ -134,6 +154,89 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         loadGames()
     }
 
+    fun openCompetition(id: String) = runRequest {
+        competition = call { competition(id) }
+        competitionGameId = null
+        page = Page.CompetitionDetail
+    }
+
+    fun createCompetition(playerIds: List<String>) = runRequest {
+        competition = call { createCompetition(playerIds) }
+        competitionGameId = null
+        page = Page.CompetitionDetail
+    }
+
+    fun refreshCompetition() = runRequest {
+        val id = competition?.summary?.id ?: return@runRequest
+        competition = call { competition(id) }
+    }
+
+    fun backToCompetition() {
+        if (busy) return
+        competitionGameId = null
+        message = null
+        page = Page.CompetitionDetail
+        refreshCompetition()
+    }
+
+    fun addCompetitionGame(setup: CompetitionGameSetup) = runRequest {
+        val current = competition ?: return@runRequest
+        val added = try {
+            call { addCompetitionGame(current.summary.id, setup) }
+        } catch (error: ApiFailure) {
+            if (error.status == 409) {
+                competition = call { competition(current.summary.id) }
+            }
+            throw error
+        }
+        competition = current.copy(games = current.games + added)
+    }
+
+    fun openCompetitionGame(id: String) = runRequest {
+        val current = competition ?: return@runRequest
+        competitionGameId = id
+        page = Page.Scoreboard
+        competition = call { competition(current.summary.id) }
+    }
+
+    fun awardCompetitionPoint(playerId: String) {
+        val gameId = competitionGameId ?: return
+        if (gameId in unconfirmedPoints) return
+        sendCompetitionPoint(gameId, PointAction(playerId, UUID.randomUUID().toString()))
+    }
+
+    fun retryCompetitionPoint() {
+        val gameId = competitionGameId ?: return
+        val action = unconfirmedPoints[gameId] ?: return
+        sendCompetitionPoint(gameId, action)
+    }
+
+    private fun sendCompetitionPoint(gameId: String, action: PointAction) = runRequest(
+        fallback = "Could not confirm the point. Retry the same point.",
+    ) {
+        val current = competition ?: return@runRequest
+        savingPoint = true
+        unconfirmedPoints = unconfirmedPoints + (gameId to action)
+        try {
+            val saved = call { awardPoint(current.summary.id, gameId, action) }
+            competition = current.copy(games = current.games.map { if (it.id == saved.id) saved else it })
+            unconfirmedPoints = unconfirmedPoints - gameId
+        } catch (error: ApiFailure) {
+            if (error.status in 400..499) {
+                unconfirmedPoints = unconfirmedPoints - gameId
+                if (error.status == 409) competition = call { competition(current.summary.id) }
+            }
+            throw error
+        } finally {
+            savingPoint = false
+        }
+    }
+
+    fun endCompetition() = runRequest {
+        val id = competition?.summary?.id ?: return@runRequest
+        competition = call { endCompetition(id) }
+    }
+
     private suspend fun loadGames() {
         games = call { games() }
         players = call { players() }
@@ -166,6 +269,10 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                     games = null
                     players = null
                     game = null
+                    competitions = null
+                    competition = null
+                    competitionGameId = null
+                    unconfirmedPoints = emptyMap()
                     page = Page.Games
                     withContext(Dispatchers.IO) { store.clear() }
                     message = "Sign in again to continue."

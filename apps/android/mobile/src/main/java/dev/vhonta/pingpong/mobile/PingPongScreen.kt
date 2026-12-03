@@ -25,6 +25,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,17 +43,22 @@ internal fun PingPongScreen(model: PingPongModel) {
     val account = model.account
     val profile = account?.player
     val page = model.page
+    val scroll = rememberScrollState()
+    LaunchedEffect(page) { scroll.scrollTo(0) }
     BackHandler(enabled = page == PingPongModel.Page.Detail) { model.show(PingPongModel.Page.Games) }
+    BackHandler(enabled = page == PingPongModel.Page.CompetitionDetail) { model.show(PingPongModel.Page.Competitions) }
+    BackHandler(enabled = page == PingPongModel.Page.Scoreboard) { model.backToCompetition() }
     Scaffold { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).imePadding()
-                .verticalScroll(rememberScrollState()).padding(16.dp),
+                .verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Ping Pong", style = MaterialTheme.typography.headlineMedium)
             if (profile != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { model.show(PingPongModel.Page.Games) }, enabled = !model.busy) { Text("Games") }
+                    TextButton(onClick = { model.show(PingPongModel.Page.Competitions) }, enabled = !model.busy) { Text("Competitions") }
                     TextButton(onClick = { model.show(PingPongModel.Page.Players) }, enabled = !model.busy) { Text("Players") }
                 }
                 HorizontalDivider()
@@ -70,6 +76,9 @@ internal fun PingPongScreen(model: PingPongModel) {
                 profile == null -> Registration(account.email, model.busy, model::register)
                 page == PingPongModel.Page.Players -> Directory(model)
                 page == PingPongModel.Page.Games -> Games(model, profile)
+                page == PingPongModel.Page.Competitions -> Competitions(model)
+                page == PingPongModel.Page.CompetitionDetail -> CompetitionDetailScreen(model, profile)
+                page == PingPongModel.Page.Scoreboard -> CompetitionScoreboard(model, profile)
                 else -> model.game?.let { GameDetail(model, it, profile) }
             }
         }
@@ -207,7 +216,7 @@ private fun parseScore(value: String): Long? =
     value.takeIf { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }
         ?.toLongOrNull()?.takeIf { it <= 9_007_199_254_740_991L }
 
-private fun formatTime(value: String): String = runCatching {
+internal fun formatTime(value: String): String = runCatching {
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault())
         .format(Instant.parse(value))
 }.getOrDefault(value)

@@ -23,9 +23,9 @@
 
 ## 4. Android phone
 
-- [ ] 4.1 Add the competition API calls and Compose navigation, roster selection, competition detail, and game setup. Verify on an Android emulator that a registered player can create and reopen a competition and add a game.
-- [ ] 4.2 Add the Compose scoreboard, organizer actions, refresh, and closure confirmation. Verify that navigation and refresh show the saved score and that retrying an ambiguous point response uses the original action identifier.
+- [x] 4.1 Add the competition API calls and Compose navigation, roster selection, competition detail, and game setup. Verify on an Android emulator that a registered player can create and reopen a competition and add a game.
+- [x] 4.2 Add the Compose scoreboard, organizer actions, refresh, and closure confirmation. Verify that navigation and refresh show the saved score and that retrying an ambiguous point response uses the original action identifier.
 
 ## 5. Cross-client verification
 
-- [ ] 5.1 Create a competition and game on web, then score the game to a win on Android. Add a second game, give it a partial score, and end the competition from web. Refresh both clients and verify that they agree on the winner, abandoned game and partial score, and ended competition state.
+- [x] 5.1 Create a competition and game on web, then score the game to a win on Android. Add a second game, give it a partial score, and end the competition from web. Refresh both clients and verify that they agree on the winner, abandoned game and partial score, and ended competition state.
