@@ -1,0 +1,265 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useRef, useState } from "react";
+import { Link } from "react-router";
+import {
+  type Competition,
+  competitionGameHref,
+  competitionQuery,
+  competitionsQuery,
+  competitionTitle,
+  createCompetitionGame,
+  displayName,
+  endCompetition,
+  gameResult,
+} from "@/entities/competition/api";
+import { Badge } from "@/shared/ui/badge";
+import { RequestError } from "@/shared/ui/request-state";
+import { CompetitionView } from "./view";
+
+function AddGameForm({ competition }: { competition: Competition }) {
+  const [firstPlayerId, setFirstPlayer] = useState("");
+  const [secondPlayerId, setSecondPlayer] = useState("");
+  const [target, setTarget] = useState<11 | 21>(11);
+  const client = useQueryClient();
+  const queryKey = competitionQuery(competition.id).queryKey;
+  const add = useMutation({
+    mutationFn: () =>
+      createCompetitionGame(competition.id, {
+        firstPlayerId,
+        secondPlayerId,
+        target,
+      }),
+    onSuccess: () => {
+      setFirstPlayer("");
+      setSecondPlayer("");
+      return client.invalidateQueries({ queryKey });
+    },
+    onError: () => client.invalidateQueries({ queryKey }),
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (
+      firstPlayerId &&
+      secondPlayerId &&
+      firstPlayerId !== secondPlayerId &&
+      !add.isPending
+    ) {
+      add.mutate();
+    }
+  }
+
+  return (
+    <form className="panel space-y-3" onSubmit={submit}>
+      <h2 className="text-lg font-semibold">Add a game</h2>
+      <fieldset className="grid gap-3 sm:grid-cols-3" disabled={add.isPending}>
+        <label className="field">
+          First player
+          <select
+            required
+            value={firstPlayerId}
+            onChange={(event) => setFirstPlayer(event.target.value)}
+          >
+            <option value="">Choose a player</option>
+            {competition.roster.map((player) => (
+              <option
+                key={player.id}
+                value={player.id}
+                disabled={player.id === secondPlayerId}
+              >
+                {player.displayName}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Second player
+          <select
+            required
+            value={secondPlayerId}
+            onChange={(event) => setSecondPlayer(event.target.value)}
+          >
+            <option value="">Choose a player</option>
+            {competition.roster.map((player) => (
+              <option
+                key={player.id}
+                value={player.id}
+                disabled={player.id === firstPlayerId}
+              >
+                {player.displayName}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Play to
+          <select
+            value={target}
+            onChange={(event) =>
+              setTarget(event.target.value === "21" ? 21 : 11)
+            }
+          >
+            <option value={11}>11 points</option>
+            <option value={21}>21 points</option>
+          </select>
+        </label>
+      </fieldset>
+      {add.error && <RequestError error={add.error} />}
+      <button
+        type="submit"
+        className="action"
+        disabled={add.isPending || !firstPlayerId || !secondPlayerId}
+      >
+        {add.isPending ? "Adding…" : "Add game"}
+      </button>
+    </form>
+  );
+}
+
+function EndCompetition({ competition }: { competition: Competition }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const client = useQueryClient();
+  const queryKey = competitionQuery(competition.id).queryKey;
+  const unfinished = competition.games.filter(
+    (game) => game.status === "in_progress",
+  ).length;
+  const end = useMutation({
+    mutationFn: () => endCompetition(competition.id),
+    onSuccess: async (saved) => {
+      dialog.current?.close();
+      await client.cancelQueries({ queryKey });
+      client.setQueryData(queryKey, saved);
+      void client.invalidateQueries({ queryKey: competitionsQuery.queryKey });
+    },
+    onError: () => client.invalidateQueries({ queryKey }),
+  });
+
+  return (
+    <>
+      <button
+        type="button"
+        className="min-h-11 rounded-md border px-4 font-medium hover:bg-secondary"
+        onClick={() => dialog.current?.showModal()}
+      >
+        End competition
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby="end-competition-title"
+        className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border bg-card p-5 text-card-foreground backdrop:bg-black/50"
+        onCancel={(event) => {
+          if (end.isPending) event.preventDefault();
+        }}
+      >
+        <div className="space-y-4">
+          <h2 id="end-competition-title" className="text-lg font-semibold">
+            End this competition?
+          </h2>
+          <p>
+            {unfinished === 0
+              ? "Players won’t be able to add more games."
+              : unfinished === 1
+                ? "The unfinished game will be marked Abandoned. Its score will be saved."
+                : `All ${unfinished} unfinished games will be marked Abandoned. Their scores will be saved.`}
+          </p>
+          {end.error && <RequestError error={end.error} />}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="min-h-11 rounded-md border px-4 hover:bg-secondary disabled:opacity-50"
+              onClick={() => dialog.current?.close()}
+              disabled={end.isPending}
+            >
+              Keep open
+            </button>
+            <button
+              type="button"
+              className="action"
+              onClick={() => {
+                if (!end.isPending) end.mutate();
+              }}
+              disabled={end.isPending}
+            >
+              {end.isPending ? "Ending…" : "End competition"}
+            </button>
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+export function CompetitionDetail({ playerId }: { playerId: string }) {
+  return (
+    <CompetitionView backTo="/competitions" backLabel="Back to competitions">
+      {(competition) => (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="min-w-0 wrap-anywhere text-2xl font-semibold">
+              {competitionTitle(competition)}
+            </h1>
+            <Badge
+              variant={competition.status === "open" ? "default" : "secondary"}
+            >
+              {competition.status === "open" ? "Open" : "Ended"}
+            </Badge>
+          </div>
+          <section aria-label="Roster" className="panel space-y-2">
+            <h2 className="text-lg font-semibold">Roster</h2>
+            <ul className="grid gap-1 sm:grid-cols-2">
+              {competition.roster.map((player) => (
+                <li className="min-w-0 wrap-anywhere" key={player.id}>
+                  {player.displayName}
+                  {player.id === competition.organizer.id && (
+                    <span className="text-sm text-muted-foreground">
+                      {" "}
+                      · Organizer
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+          {competition.status === "open" && (
+            <AddGameForm key={competition.id} competition={competition} />
+          )}
+          <section aria-label="Games" className="space-y-3">
+            <h2 className="text-lg font-semibold">Games</h2>
+            {competition.games.length === 0 ? (
+              <p className="text-muted-foreground">No games yet.</p>
+            ) : (
+              <ul className="grid gap-2">
+                {competition.games.map((game) => (
+                  <li key={game.id}>
+                    <Link
+                      to={competitionGameHref(competition.id, game.id)}
+                      className="panel grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 hover:border-primary focus-visible:outline-2"
+                    >
+                      <span>
+                        <span className="block wrap-anywhere font-semibold">
+                          {game.players
+                            .map(({ id }) => displayName(competition, id))
+                            .join(" vs ")}
+                        </span>
+                        <span className="block wrap-anywhere text-sm text-muted-foreground">
+                          {gameResult(competition, game)} · To {game.target}
+                        </span>
+                      </span>
+                      <span className="font-semibold tabular-nums">
+                        {game.players.map(({ score }) => score).join("–")}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          {competition.status === "open" &&
+            playerId === competition.organizer.id && (
+              <EndCompetition key={competition.id} competition={competition} />
+            )}
+        </>
+      )}
+    </CompetitionView>
+  );
+}

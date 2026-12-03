@@ -1,14 +1,24 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import type { CompiledQuery } from "kysely";
 import { apiError } from "./api-errors.ts";
-import { executeD1 } from "./d1.ts";
+import { executeD1, executeD1Batch } from "./d1.ts";
 import { queriesFor } from "./queries.ts";
 
 @Injectable()
 export class Database {
-  async query<Row>(query: CompiledQuery<Row>): Promise<Row[]> {
+  query<Row>(query: CompiledQuery<Row>): Promise<Row[]> {
+    return this.execute(() => executeD1(query));
+  }
+
+  batch<const Queries extends readonly CompiledQuery[]>(queries: Queries) {
+    return this.execute(() => executeD1Batch(queries));
+  }
+
+  private async execute<Result>(
+    operation: () => Promise<Result>,
+  ): Promise<Result> {
     try {
-      return await executeD1(query);
+      return await operation();
     } catch {
       throw apiError(
         503,

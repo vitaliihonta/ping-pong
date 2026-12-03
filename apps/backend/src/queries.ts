@@ -24,7 +24,7 @@ interface GameRow {
   opponent_score: Generated<number | null>;
 }
 
-const queries = new Kysely<{ players: PlayerRow; games: GameRow }>({
+export const queries = new Kysely<{ players: PlayerRow; games: GameRow }>({
   dialect: {
     createAdapter: () => new SqliteAdapter(),
     createDriver: () => new DummyDriver(),
