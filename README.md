@@ -83,6 +83,11 @@ Worker sees the same Access email for that account in Android and Safari, and
 that missing and expired credentials are denied. Keep tester emails and tokens
 out of the repository.
 
+The staging Android debug APK completed browser sign-in and reached the API
+on a physical phone during the trial. The staged API returned an OAuth
+challenge when called without a token. Identity parity with Safari and
+expired-token rejection remain to be verified.
+
 ### Bind the production D1 database
 
 Create the database once in the same Cloudflare account as the Worker:
