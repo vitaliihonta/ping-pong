@@ -1,22 +1,38 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link, useParams } from "react-router";
-import { type Competition, competitionQuery } from "@/entities/competition/api";
+import {
+  type Competition,
+  CompetitionSnapshotPending,
+  competitionQuery,
+} from "@/entities/competition/api";
+import { useCompetitionLive } from "@/entities/competition/live";
+import { refreshCompetition } from "@/entities/competition/refresh";
+import { ApiError } from "@/shared/api/request";
 import { Loading, RequestError } from "@/shared/ui/request-state";
 
 export function CompetitionView({
+  viewerId,
   backTo,
   backLabel,
   compactBack = false,
   children,
 }: {
+  viewerId: string;
   backTo: string;
   backLabel: string;
   compactBack?: boolean;
   children: (competition: Competition) => ReactNode;
 }) {
   const { id = "" } = useParams();
-  const query = useQuery(competitionQuery(id));
+  const client = useQueryClient();
+  const query = useQuery(competitionQuery(id, viewerId));
+  const accessDenied =
+    query.error instanceof ApiError && [401, 403].includes(query.error.status);
+  const open = !accessDenied && query.data?.status === "open";
+  const connected = useCompetitionLive(id, viewerId, open);
+  const refresh = () =>
+    void refreshCompetition(client, id, viewerId).catch(() => undefined);
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4">
@@ -35,7 +51,7 @@ export function CompetitionView({
           <button
             type="button"
             className="min-h-11 rounded-md px-3 font-medium hover:bg-secondary disabled:opacity-50"
-            onClick={() => void query.refetch()}
+            onClick={refresh}
             disabled={query.isFetching}
           >
             {query.isFetching ? "Refreshing…" : "Refresh"}
@@ -43,10 +59,15 @@ export function CompetitionView({
         )}
       </div>
       {query.isPending && <Loading>Loading competition…</Loading>}
-      {query.error && (
-        <RequestError error={query.error} retry={() => void query.refetch()} />
+      {query.error && !(query.error instanceof CompetitionSnapshotPending) && (
+        <RequestError error={query.error} retry={refresh} />
       )}
-      {query.data && children(query.data)}
+      {open && !connected && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Checking for updates…
+        </p>
+      )}
+      {!accessDenied && query.data && children(query.data)}
     </section>
   );
 }

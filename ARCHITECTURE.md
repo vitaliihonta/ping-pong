@@ -30,3 +30,20 @@ Validate each environment by applying the migrations and checking
 `GET /api/db/health` through the signed-in application. Local integration tests
 exercise backend-compiled statements against isolated D1, including concurrent
 closure and rejected gateway requests.
+
+## Live competition updates
+
+Competition details include a D1 revision committed with the game change.
+On a successful write, NestJS sends the committed competition ID and revision to
+the Worker in private response headers. The Worker strips those headers and can
+send a best-effort revision hint to a Durable Object for that competition.
+The relay holds bounded, short-lived server-sent event connections and no game
+data. Cloudflare Access and the existing registered-player check authorize each
+subscription before it reaches the relay.
+
+Web and Android phone treat events as requests to refresh the authenticated
+competition detail. Only the saved snapshot advances the displayed revision.
+Foreground polling also catches writes when a hint is lost or the stream is
+unavailable. All game writes still go through the ordinary NestJS HTTP routes.
+
+Apply the additive D1 migration before releasing code that reads the revision.

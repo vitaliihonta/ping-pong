@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,7 +30,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
@@ -48,6 +54,9 @@ internal fun PingPongScreen(model: PingPongModel) {
     val account = model.account
     val profile = account?.player
     val page = model.page
+    val viewingGame = page == PingPongModel.Page.CompetitionDetail || page == PingPongModel.Page.Scoreboard
+    val current = model.competition
+    val liveId = current?.summary?.id?.takeIf { viewingGame && model.foreground && current.summary.isOpen }
     val scroll = rememberScrollState()
     LaunchedEffect(page) { scroll.scrollTo(0) }
     BackHandler(enabled = page == PingPongModel.Page.CompetitionDetail) { model.show(PingPongModel.Page.Competitions) }
@@ -55,18 +64,16 @@ internal fun PingPongScreen(model: PingPongModel) {
     Scaffold(
         topBar = {
             Surface(color = Color(UchihaTokens.header), contentColor = Color(UchihaTokens.headerText)) {
-                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Image(painterResource(R.drawable.ping_pong_mark), null, Modifier.size(32.dp))
                         Text("Ping Pong", style = MaterialTheme.typography.headlineSmall)
                     }
-                    if (profile != null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val navColors = ButtonDefaults.textButtonColors(contentColor = Color(UchihaTokens.headerText))
-                            TextButton(onClick = { model.show(PingPongModel.Page.Competitions) }, enabled = !model.busy, colors = navColors) { Text("Competitions") }
-                            TextButton(onClick = { model.show(PingPongModel.Page.Players) }, enabled = !model.busy, colors = navColors) { Text("Players") }
-                        }
-                    }
+                    if (profile != null) PhoneNavigation(model)
                 }
             }
         },
@@ -77,6 +84,12 @@ internal fun PingPongScreen(model: PingPongModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (liveId != null && !model.liveConnected) {
+                Text("Checking for updates…", style = MaterialTheme.typography.bodySmall)
+            }
+            if (viewingGame) model.competitionRefreshProblem?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurface)
+            }
             model.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurface) }
             when {
                 account == null -> {
@@ -93,6 +106,36 @@ internal fun PingPongScreen(model: PingPongModel) {
                 page == PingPongModel.Page.CompetitionDetail -> CompetitionDetailScreen(model, profile)
                 page == PingPongModel.Page.Scoreboard -> CompetitionScoreboard(model, profile)
             }
+        }
+    }
+}
+
+@Composable
+private fun PhoneNavigation(model: PingPongModel) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            enabled = !model.busy,
+            modifier = Modifier.semantics { contentDescription = "Navigation menu" },
+        ) {
+            Text("☰", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.headlineSmall)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Competitions") },
+                onClick = {
+                    expanded = false
+                    model.show(PingPongModel.Page.Competitions)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Players") },
+                onClick = {
+                    expanded = false
+                    model.show(PingPongModel.Page.Players)
+                },
+            )
         }
     }
 }
@@ -141,7 +184,22 @@ private fun Directory(model: PingPongModel, profile: Player) {
         Card(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlayerAvatar(model, player)
-                Text(player.displayName)
+                Text(player.displayName, Modifier.weight(1f))
+                val friendships = model.friendships
+                if (friendships != null && player.id != profile.id) {
+                    when (friendships[player.id]) {
+                        FriendshipStatus.Friends -> Text("Friends", style = MaterialTheme.typography.bodySmall)
+                        FriendshipStatus.Outgoing -> Text("Request sent", style = MaterialTheme.typography.bodySmall)
+                        FriendshipStatus.Incoming -> TextButton(
+                            onClick = { model.updateFriendship(player.id, accept = true) },
+                            enabled = !model.busy,
+                        ) { Text("Accept request") }
+                        null -> TextButton(
+                            onClick = { model.updateFriendship(player.id, accept = false) },
+                            enabled = !model.busy,
+                        ) { Text("Add friend") }
+                    }
+                }
             }
         }
     }

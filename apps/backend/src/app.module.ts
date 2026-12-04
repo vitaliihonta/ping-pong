@@ -11,8 +11,10 @@ import {
 
 import { APP_FILTER } from "@nestjs/core";
 import { ApiBadRequestFilter } from "./api-errors.ts";
+import { Competitions } from "./competition-service.ts";
 import { CompetitionsController } from "./competitions.ts";
 import { Database } from "./database.ts";
+import { FriendshipsController } from "./friendships.ts";
 import { Players, PlayersController } from "./players.ts";
 
 @Controller("health")
@@ -53,10 +55,12 @@ class DatabaseHealthController {
     HealthController,
     DatabaseHealthController,
     PlayersController,
+    FriendshipsController,
     CompetitionsController,
   ],
   providers: [
     Database,
+    Competitions,
     Players,
     { provide: APP_FILTER, useClass: ApiBadRequestFilter },
   ],
