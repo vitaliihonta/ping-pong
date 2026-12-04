@@ -1,7 +1,14 @@
+import {
+  appSessionsEnabled,
+  renewWebSession,
+  webSignedOut,
+} from "./web-session";
+
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -11,7 +18,7 @@ export async function request<T>(
   path: string,
   options: { signal?: AbortSignal; body?: object; photo?: Blob } = {},
 ): Promise<T> {
-  const response = await fetch(`/api/${path}`, {
+  const optionsForFetch: RequestInit = {
     redirect: "manual",
     ...(options.signal && { signal: options.signal }),
     ...(options.photo && {
@@ -24,21 +31,49 @@ export async function request<T>(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(options.body),
     }),
-  }).catch((error: unknown) => {
-    if (options.signal?.aborted) throw error;
-    throw new ApiError("Could not reach the server. Try again.", 0);
-  });
+  };
+  const send = () =>
+    fetch(`/api/${path}`, optionsForFetch).catch((error: unknown) => {
+      if (options.signal?.aborted) throw error;
+      throw new ApiError("Could not reach the server. Try again.", 0);
+    });
+  if (webSignedOut()) throw new ApiError("Sign in to continue.", 401);
+  let response = await send();
 
-  if (response.status === 401 || response.type === "opaqueredirect") {
+  if (
+    appSessionsEnabled() &&
+    !path.startsWith("session/") &&
+    response.status === 401
+  ) {
+    const rejection = await response
+      .clone()
+      .json()
+      .catch(() => null);
+    if (rejection?.code === "APPLICATION_SESSION_REQUIRED") {
+      const renewed = await renewWebSession().catch(() => {
+        throw new ApiError("Could not renew your session. Try again.", 0);
+      });
+      if (webSignedOut()) throw new ApiError("Sign in to continue.", 401);
+      if (renewed?.ok) response = await send();
+      else if (renewed && renewed.status !== 401) {
+        throw new ApiError(
+          "Could not renew your session. Try again.",
+          renewed.status,
+        );
+      }
+    }
+  }
+  if (response.type === "opaqueredirect") {
     throw new ApiError("Sign in again to continue.", 401);
   }
   if (!response.ok) {
-    const body: { message?: string } | null = await response
+    const body: { message?: string; code?: string } | null = await response
       .json()
       .catch(() => null);
     throw new ApiError(
       body?.message ?? "The request failed. Try again.",
       response.status,
+      body?.code,
     );
   }
   if (!response.headers.get("content-type")?.includes("application/json")) {
