@@ -84,6 +84,41 @@ The staging Android debug APK completed browser sign-in and reached the API
 on a physical phone during the trial. The staged API returned an OAuth
 challenge when called without a token. The trial owner confirmed the staging authentication checks.
 
+### Stage Ping Pong application sessions
+
+Use a separate HTTPS origin for application-session testing. Give the staging
+Worker a staging D1 database and private avatar bucket. Keep the existing
+origin and its Access application available for legacy clients.
+
+1. Route the staging hostname to the Worker. Set `APPLICATION_SESSION_ORIGIN`
+   to its exact HTTPS origin without a trailing slash. Scope the staging
+   Cloudflare Access application to `/auth/access` and `/api/session/access`,
+   retain the approved-tester policy, and set
+   `APPLICATION_SESSION_ACCESS_AUD` to that application's audience. Enable
+   Managed OAuth for the Android callback and confirm that discovery and token
+   exchange work for the resource `https://<staging-host>/api/session/access`.
+2. Set Worker secrets `APPLICATION_SESSION_KEY_ID`,
+   `APPLICATION_SESSION_KEYS`, and `APPLICATION_SESSION_RECOVERY_KEY`. The
+   signing key value is a JSON object mapping key IDs to base64url-encoded
+   random keys of at least 32 bytes. Use an independent base64url-encoded
+   32-byte recovery key. Restart the staging container when changing its
+   environment. Retain the previous signing key during rotation for the
+   lifetime of outstanding access JWTs.
+3. Verify the staging `DB` binding and apply migrations `0008`–`0010`
+   there before deploying. Open the staging web app and confirm that it
+   shows Sign in, the bootstrap denies an unapproved account, and a signed-in
+   player can open `/api/db/health`. Check that the legacy origin still
+   uses its existing Access login.
+4. From `apps/android`, build with
+   `./gradlew -PpingPongApplicationSessionOrigin=https://<staging-host> :mobile:assembleDebug :wear:assembleDebug`.
+   After installing on the phone and paired watch, verify new and existing
+   accounts, restart recovery, renewal after Access expires, live game
+   reconnection, and sign-out on one device while another stays signed in.
+   Repeat browser checks on desktop and Safari on iPhone.
+
+To roll back the client rollout, use the existing Access origin and Android
+build while keeping the additive D1 migrations in place.
+
 ### Configure D1 for the container
 
 1. Confirm the Wrangler `DB` binding targets the environment's D1 database.

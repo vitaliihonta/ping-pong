@@ -3,6 +3,7 @@ package dev.vhonta.pingpong.mobile.data.session
 import android.net.Uri
 import android.util.Base64
 import dev.vhonta.pingpong.mobile.data.network.apiOrigin
+import dev.vhonta.pingpong.mobile.data.network.applicationSessions
 import dev.vhonta.pingpong.mobile.data.network.requestJson
 import org.json.JSONArray
 import org.json.JSONObject
@@ -10,7 +11,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 internal class ManagedOAuth(private val redirectUri: String) {
-    private val resource = "$apiOrigin/api/health"
+    private val resource = "$apiOrigin/api/" + if (applicationSessions) "session/access" else "health"
     private val random = SecureRandom()
 
     data class Pending(

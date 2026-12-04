@@ -96,6 +96,12 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
         if (session.register(name)) loadCompetitions()
     }
 
+    fun signOut() = requests.run(fallback = "Signed out on this device. Try again to finish signing out on the server.") {
+        session.expire()
+        clearPlayerState()
+        session.signOut()
+    }
+
     fun show(page: Page) = requests.run {
         this.page = page
         if (page == Page.Competitions || page == Page.Players) competition.leaveDetail()
@@ -127,10 +133,14 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
 
     private suspend fun resetProfile(error: ApiFailure) {
         if (error.requiresSignIn) session.expire() else session.requireRegistration()
+        clearPlayerState()
+        if (error.requiresSignIn) session.clearStoredCredential()
+    }
+
+    private fun clearPlayerState() {
         directory.clear()
         competition.clear()
         invitations.clear()
         page = Page.Competitions
-        if (error.requiresSignIn) session.clearStoredCredential()
     }
 }
