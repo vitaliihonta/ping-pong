@@ -6,6 +6,8 @@ export type CompetitionGame = {
   target: 11 | 21;
   createdAt: string;
   endedAt: string | null;
+  rematchOfId?: string | null;
+  createdRevision?: number | null;
   players: { id: string; score: number }[];
   tied: boolean;
 } & (

@@ -19,6 +19,7 @@ import { Avatar } from "@/entities/player";
 import { ApiError } from "@/shared/api/request";
 import { RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
+import { useFollowRematch } from "../model/use-follow-rematch";
 import { CompetitionView } from "./view";
 
 function GameClock({ game }: { game: CompetitionGame }) {
@@ -78,6 +79,7 @@ function Scoreboard({
     game.status === "in_progress",
   );
   const navigate = useNavigate();
+  useFollowRematch(competition, game, playerId);
   const refresh = () =>
     scheduleCompetitionRefresh(client, competition.id, playerId);
   const refreshSaved = (saved: CompetitionGame) =>
@@ -304,7 +306,7 @@ export function CompetitionScoreboard({ playerId }: { playerId: string }) {
           <>
             {game ? (
               <Scoreboard
-                key={game.id}
+                key={`${playerId}:${game.id}`}
                 competition={competition}
                 game={game}
                 playerId={playerId}
