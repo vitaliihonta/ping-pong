@@ -4,7 +4,9 @@ Use the repository root for npm, Wrangler, and emulator commands. Use `apps/andr
 
 ## Project map
 
-- `apps/backend` contains the NestJS API, scoring rules, and authorization. The React dashboard in `apps/web` and the Compose phone app in `apps/android/mobile` both call this API. The Compose Wear OS companion lives in `apps/android/wear`.
+- For NestJS endpoints, authorization, scoring, or D1 queries, read the [backend development guide](apps/backend/AGENTS.md).
+- For React routes, API calls, or TanStack Query state, read the [web development guide](apps/web/AGENTS.md).
+- For phone and Wear OS screens, Android lifecycle, or mobile data access, read the [Android development guide](apps/android/AGENTS.md). The Compose targets are `apps/android/mobile` and `apps/android/wear`.
 - `deploy/worker.js` starts the private NestJS container behind Cloudflare Access. The [Dockerfile](Dockerfile) builds the API and web dashboard into one image. `wrangler.jsonc` defines the deployment and storage bindings.
 - For product requirements, look in `openspec/specs` and check for relevant active changes in `openspec/changes`. For database transport changes, read [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -36,7 +38,7 @@ The APKs are in each module's `build/outputs/apk/debug` directory. Run `:mobile:
 
 For the Apple Silicon phone emulator, see [README.md](README.md#local-phone-emulator-on-apple-silicon) for SDK and JDK prerequisites. Run `./apps/android/emulator setup` to create the Pixel 6 API 35 AVD with laptop keyboard input. Run `./apps/android/emulator start` in one terminal. When the Android home screen appears, run `./apps/android/emulator install` in another terminal to build, install, and launch the app.
 
-The phone app uses the deployed API origin defined in `PingPongApi.kt`. For a sign-in check, pass an official Firefox ARM64 APK to `./apps/android/emulator install` to set the default browser. Verify that sign-in returns to the app and that the signed-in app can reach the API. See [README.md](README.md#verify-android-managed-oauth-in-staging) for Cloudflare Managed OAuth setup and discovery checks.
+The phone app uses the deployed API origin defined in [HttpTransport.kt](apps/android/mobile/src/main/java/dev/vhonta/pingpong/mobile/data/network/HttpTransport.kt). For a sign-in check, pass an official Firefox ARM64 APK to `./apps/android/emulator install` to set the default browser. Verify that sign-in returns to the app and that the signed-in app can reach the API. See [README.md](README.md#verify-android-managed-oauth-in-staging) for Cloudflare Managed OAuth setup and discovery checks.
 
 ## Cloudflare deployment
 

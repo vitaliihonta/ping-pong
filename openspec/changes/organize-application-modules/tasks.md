@@ -22,7 +22,7 @@
 
 ## 4. Repository guidance
 
-- [ ] 4.1 Update root `AGENTS.md` to route backend, web, and Android work to their workspace guides while retaining shared commands and the OpenSpec entry point. Follow each link from a sample task to the relevant ownership example and verification command. Check references against the finished tree.
+- [x] 4.1 Update root `AGENTS.md` to route backend, web, and Android work to their workspace guides while retaining shared commands and the OpenSpec entry point. Follow each link from a sample task to the relevant ownership example and verification command. Check references against the finished tree.
 
 ## 5. Cross-app verification
 
