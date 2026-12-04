@@ -26,4 +26,4 @@
 
 ## 5. Cross-app verification
 
-- [ ] 5.1 Run `npm run check`. With the web and Android phone signed in to the same API environment, create or open a competition, score and end or abandon a game on one client, and verify the other reconciles to the same saved result without switching its selected scoreboard. Repeat after backgrounding or disconnecting the observer and verify the saved result after reload.
+- [x] 5.1 Run `npm run check`. With the web and Android phone signed in to the same API environment, create or open a competition, score and end or abandon a game on one client, and verify the other reconciles to the same saved result without switching its selected scoreboard. Repeat after backgrounding or disconnecting the observer and verify the saved result after reload.
