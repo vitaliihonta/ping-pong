@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Player } from "./api";
+import type { Player } from "../model/player";
 
 export function Avatar({
   player,

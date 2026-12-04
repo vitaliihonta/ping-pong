@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { currentPlayerQuery, registerPlayer } from "@/entities/player/api";
+import { currentPlayerQuery, registerPlayer } from "@/entities/player";
 import { RequestError } from "@/shared/ui/request-state";
 
 export function Registration({ email }: { email: string }) {

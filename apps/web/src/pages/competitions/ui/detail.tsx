@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import {
+  applyCompetitionWrite,
   type Competition,
   type CompetitionGame,
   competitionGameHref,
@@ -10,12 +11,9 @@ import {
   displayName,
   endCompetition,
   gameResult,
-} from "@/entities/competition/api";
-import {
-  applyCompetitionWrite,
   scheduleCompetitionRefresh,
-} from "@/entities/competition/refresh";
-import { Avatar } from "@/entities/player/avatar";
+} from "@/entities/competition";
+import { Avatar } from "@/entities/player";
 import { RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { CompetitionView } from "./view";

@@ -6,9 +6,8 @@ import {
   competitionQuery,
   competitionsQuery,
   createCompetition,
-} from "@/entities/competition/api";
-import { playersQuery } from "@/entities/player/api";
-import { friendshipsQuery } from "@/entities/player/friendships";
+} from "@/entities/competition";
+import { friendshipsQuery, playersQuery } from "@/entities/player";
 import { Loading, RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
 

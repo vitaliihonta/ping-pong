@@ -5,9 +5,9 @@ import {
   type Competition,
   CompetitionSnapshotPending,
   competitionQuery,
-} from "@/entities/competition/api";
+  refreshCompetition,
+} from "@/entities/competition";
 import { useCompetitionLive } from "@/entities/competition/live";
-import { refreshCompetition } from "@/entities/competition/refresh";
 import { ApiError } from "@/shared/api/request";
 import { Loading, RequestError } from "@/shared/ui/request-state";
 

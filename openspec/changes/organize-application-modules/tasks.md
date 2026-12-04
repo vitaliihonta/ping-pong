@@ -9,7 +9,7 @@
 
 ## 2. React dashboard
 
-- [ ] 2.1 Split entity endpoint clients from TanStack Query options and organize competition route UI and model files in their owning slices. Verify type checks, registered navigation, registration, directory and friendships, and the development prototype entry point.
+- [x] 2.1 Split entity endpoint clients from TanStack Query options and organize competition route UI and model files in their owning slices. Verify type checks, registered navigation, registration, directory and friendships, and the development prototype entry point.
 - [ ] 2.2 Move live account and competition coordination into the competition page model and keep shared cache reconciliation in the competition entity. Verify that detail and scoreboard share saved results, route changes cancel obsolete reads, and reconnect or an older hint cannot roll back a score or change the selected game.
 - [ ] 2.3 Write `apps/web/AGENTS.md` and verify its example leads from a rendered route to the query configuration and endpoint client. Include the repository token generation check if generated paths move.
 

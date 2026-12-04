@@ -1,9 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  type Competition,
-  type CompetitionGame,
-  competitionQuery,
-} from "./api";
+import { competitionQuery } from "../api/competition.queries";
+import type { Competition, CompetitionGame } from "./competition";
 
 export function refreshCompetition(
   client: QueryClient,

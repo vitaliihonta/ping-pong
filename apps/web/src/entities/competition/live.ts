@@ -1,14 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { currentPlayerQuery } from "@/entities/player/api";
+import { currentPlayerQuery } from "@/entities/player";
 import { ApiError } from "@/shared/api/request";
+import { competitionHref } from "./api/competition.client";
 import {
   CompetitionSnapshotPending,
-  competitionHref,
   competitionQuery,
   noteCompetitionRevision,
-} from "./api";
-import { refreshCompetition } from "./refresh";
+} from "./api/competition.queries";
+import { refreshCompetition } from "./model/refresh";
 
 export function useCompetitionLive(
   id: string,

@@ -1,15 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Avatar,
   currentPlayerQuery,
+  friendshipsQuery,
   type Profile,
   playersQuery,
   saveAvatar,
-} from "@/entities/player/api";
-import { Avatar } from "@/entities/player/avatar";
-import {
-  friendshipsQuery,
   updateFriendship,
-} from "@/entities/player/friendships";
+} from "@/entities/player";
 import { Loading, RequestError } from "@/shared/ui/request-state";
 
 export function PlayersPage({ profile }: { profile: Profile }) {

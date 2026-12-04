@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import {
   abandonGame,
+  applyCompetitionWrite,
   awardPoint,
   type Competition,
   type CompetitionGame,
@@ -12,12 +13,9 @@ import {
   displayName,
   gameResult,
   type PointAction,
-} from "@/entities/competition/api";
-import {
-  applyCompetitionWrite,
   scheduleCompetitionRefresh,
-} from "@/entities/competition/refresh";
-import { Avatar } from "@/entities/player/avatar";
+} from "@/entities/competition";
+import { Avatar } from "@/entities/player";
 import { ApiError } from "@/shared/api/request";
 import { RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
