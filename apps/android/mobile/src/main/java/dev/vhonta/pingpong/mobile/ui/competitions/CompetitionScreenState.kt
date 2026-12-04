@@ -1,12 +1,9 @@
-package dev.vhonta.pingpong.mobile.app
+package dev.vhonta.pingpong.mobile.ui.competitions
 
-import android.app.Application
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
+import dev.vhonta.pingpong.mobile.data.competitions.Competition
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionEvent
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameSetup
@@ -15,12 +12,10 @@ import dev.vhonta.pingpong.mobile.data.competitions.CompetitionRepository
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionSummary
 import dev.vhonta.pingpong.mobile.data.competitions.PointAction
 import dev.vhonta.pingpong.mobile.data.network.ApiFailure
-import dev.vhonta.pingpong.mobile.data.players.PlayerRepository
-import dev.vhonta.pingpong.mobile.data.session.SessionRepository
-import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionState
-import dev.vhonta.pingpong.mobile.ui.players.PlayerDirectoryState
+import dev.vhonta.pingpong.mobile.ui.RequestState
 import dev.vhonta.pingpong.mobile.ui.session.SessionState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -28,23 +23,15 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.random.Random
 
-internal class PingPongModel(application: Application) : AndroidViewModel(application) {
-    val session = SessionState(
-        SessionRepository(application, "${application.packageName}:/oauth/callback"),
-        PlayerRepository(),
-    )
-    private val directory = PlayerDirectoryState(PlayerRepository(), session, application.contentResolver)
-    private val competitionRepository = CompetitionRepository()
-    private var initialized = false
-    var busy by mutableStateOf(false)
-        private set
-    var message by mutableStateOf<String?>(null)
-        private set
-    val players get() = directory.players
-    val friendships get() = directory.friendships
-    var page by mutableStateOf(Page.Competitions)
-        private set
+internal enum class CompetitionDestination { Detail, Scoreboard }
 
+internal class CompetitionScreenState(
+    private val scope: CoroutineScope,
+    private val repository: CompetitionRepository,
+    private val session: SessionState,
+    private val requests: RequestState,
+    private val navigate: (CompetitionDestination) -> Unit,
+) {
     var competitions by mutableStateOf<List<CompetitionSummary>?>(null)
         private set
     private val savedCompetition = CompetitionState()
@@ -71,78 +58,46 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     private var activeSubscription: Any? = null
     private var watchJob: Job? = null
 
-    enum class Page { Competitions, Players, CompetitionDetail, Scoreboard }
+    private var viewingDetail = false
+    val busy get() = requests.busy
 
     val competitionGame: CompetitionGame?
         get() = competition?.games?.find { it.id == competitionGameId }
     val canRetryPoint: Boolean
         get() = competitionGameId in unconfirmedPoints
 
-
-    fun initialize() {
-        if (initialized) return
-        initialized = true
-        if (session.pending == null) loadProfile()
+    fun openCompetition(id: String) = requests.run {
+        val saved = session.authenticated { repository.competition(it, id) }
+        openDetail(saved)
     }
 
-    private fun loadProfile() = runRequest {
-        session.loadProfile()
-        if (session.account?.player != null) loadCompetitions()
+    fun createCompetition(name: String, playerIds: List<String>) = requests.run {
+        val saved = session.authenticated { repository.createCompetition(it, name, playerIds) }
+        openDetail(saved)
     }
 
-    fun retryProfile() = loadProfile()
-
-    fun signIn() = runRequest(fallback = "Could not start sign-in. Try again.") {
-        session.startSignIn()
-    }
-
-    fun browserOpened(opened: Boolean) {
-        session.browserOpened(opened)
-        message = if (opened) "Finish signing in in your browser." else "Could not open the sign-in page."
-    }
-
-    fun finishSignIn(uri: Uri) {
-        when (val callback = session.receiveCallback(uri)) {
-            null -> Unit
-            SessionState.Callback.Incomplete -> message = "Sign-in did not complete. Try again."
-            is SessionState.Callback.Exchange -> runRequest(fallback = "Could not complete sign-in. Try again.") {
-                session.finishSignIn(callback)
-                if (session.account?.player != null) loadCompetitions()
-            }
-        }
-    }
-
-    fun register(name: String) = runRequest {
-        if (session.register(name)) loadCompetitions()
-    }
-
-    fun show(page: Page) = runRequest {
-        this.page = page
-        if (!viewingCompetition()) stopCompetitionRefresh()
-        when (page) {
-            Page.Competitions -> loadCompetitions()
-            Page.Players -> directory.load()
-            Page.CompetitionDetail, Page.Scoreboard -> Unit
-        }
-    }
-
-    fun updateFriendship(playerId: String, accept: Boolean) = runRequest {
-        directory.updateFriendship(playerId, accept)
-    }
-
-    fun openCompetition(id: String) = runRequest {
-        savedCompetition.open(session.authenticated { competitionRepository.competition(it, id) })
-        page = Page.CompetitionDetail
+    private fun openDetail(saved: Competition) {
+        stopCompetitionRefresh()
+        savedCompetition.open(saved)
+        viewingDetail = true
+        navigate(CompetitionDestination.Detail)
         startCompetitionWatch()
     }
 
-    fun createCompetition(name: String, playerIds: List<String>) = runRequest {
-        savedCompetition.open(session.authenticated { competitionRepository.createCompetition(it, name, playerIds) })
-        page = Page.CompetitionDetail
-        startCompetitionWatch()
+    fun leaveDetail() {
+        viewingDetail = false
+        stopCompetitionRefresh()
     }
 
-    private fun viewingCompetition() = page == Page.CompetitionDetail || page == Page.Scoreboard
+    fun clear() {
+        leaveDetail()
+        savedCompetition.clear()
+        competitions = null
+    }
+
+    suspend fun load() {
+        competitions = session.authenticated(repository::competitions)
+    }
 
     fun updateForeground(active: Boolean) {
         foreground = active
@@ -156,10 +111,10 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
 
     private fun startCompetitionWatch() {
         val current = competition ?: return
-        if (!foreground || !viewingCompetition() || !current.summary.isOpen || watchJob?.isActive == true) return
+        if (!foreground || !viewingDetail || !current.summary.isOpen || watchJob?.isActive == true) return
         val subscription = Any()
         activeSubscription = subscription
-        watchJob = viewModelScope.launch { watchCompetition(current.summary.id, subscription) }
+        watchJob = scope.launch { watchCompetition(current.summary.id, subscription) }
     }
 
     private fun stopCompetitionWatch() {
@@ -195,7 +150,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     private fun requestCompetitionRefresh(revision: Long? = null, reportError: Boolean = false) {
         val id = competition?.summary?.id ?: return
         val activeCredential = session.credential ?: return
-        if (!foreground || !viewingCompetition()) return
+        if (!foreground || !viewingDetail) return
         if (revision != null) {
             if (revision <= maxOf(competition?.revision ?: -1, wantedRevision)) return
             wantedRevision = revision
@@ -205,15 +160,15 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
             return
         }
         val generation = refreshGeneration
-        refreshJob = viewModelScope.launch {
+        refreshJob = scope.launch {
             refreshingCompetition = true
             try {
                 var remainingRetries = 3
                 do {
                     refreshAgain = false
-                    val snapshot = session.authenticated { competitionRepository.competition(it, id) }
+                    val snapshot = session.authenticated { repository.competition(it, id) }
                     if (refreshGeneration != generation || session.credential != activeCredential ||
-                        !foreground || !viewingCompetition()) return@launch
+                        !foreground || !viewingDetail) return@launch
                     if (snapshot.revision >= wantedRevision) {
                         savedCompetition.applySnapshot(snapshot)
                         competitionRefreshProblem = null
@@ -230,9 +185,9 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                 throw cancelled
             } catch (error: Exception) {
                 if (refreshGeneration == generation && session.credential == activeCredential &&
-                    competition?.summary?.id == id && viewingCompetition()) {
+                    competition?.summary?.id == id && viewingDetail) {
                     if (error is ApiFailure && (error.requiresSignIn || error.code == "REGISTRATION_REQUIRED")) {
-                        handleRequestError(error, "Could not refresh the competition.")
+                        requests.handleError(error, "Could not refresh the competition.")
                     } else if (reportError) {
                         competitionRefreshProblem = error.message ?: "Could not refresh the competition."
                     }
@@ -254,15 +209,15 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         }
         var retryMs = 1_000L
         try {
-            while (activeSubscription === subscription && foreground && viewingCompetition() &&
+            while (activeSubscription === subscription && foreground && viewingDetail &&
                 competition?.summary?.id == id && competition?.summary?.isOpen == true &&
                 session.credential == activeCredential) {
                 if (activeCredential.isExpired()) {
-                    handleRequestError(ApiFailure(401, null, "Sign in again to continue."), "")
+                    requests.handleError(ApiFailure(401, null, "Sign in again to continue."), "")
                     break
                 }
                 try {
-                    competitionRepository.events(activeCredential.token, id).collect { event ->
+                    repository.events(activeCredential.token, id).collect { event ->
                         if (activeSubscription !== subscription) return@collect
                         when (event) {
                             CompetitionEvent.Ready -> {
@@ -277,7 +232,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                     throw cancelled
                 } catch (error: ApiFailure) {
                     if (error.requiresSignIn || error.code == "REGISTRATION_REQUIRED") {
-                        handleRequestError(error, "Live updates are unavailable.")
+                        requests.handleError(error, "Live updates are unavailable.")
                         break
                     }
                 } catch (_: Exception) {
@@ -301,15 +256,15 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     fun backToCompetition() {
         if (busy) return
         competitionGameId = null
-        message = null
-        page = Page.CompetitionDetail
+        requests.clearMessage()
+        navigate(CompetitionDestination.Detail)
         requestCompetitionRefresh()
     }
 
-    fun addCompetitionGame(setup: CompetitionGameSetup) = runRequest {
-        val current = competition ?: return@runRequest
+    fun addCompetitionGame(setup: CompetitionGameSetup) = requests.run {
+        val current = competition ?: return@run
         val added = try {
-            session.authenticated { competitionRepository.addCompetitionGame(it, current.summary.id, setup) }
+            session.authenticated { repository.addCompetitionGame(it, current.summary.id, setup) }
         } catch (error: ApiFailure) {
             if (error.status == 409) {
                 requestCompetitionRefresh()
@@ -318,13 +273,13 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         }
         refreshAfterWrite(current.summary.id, added)
         competitionGameId = added.id
-        page = Page.Scoreboard
+        navigate(CompetitionDestination.Scoreboard)
     }
 
-    fun openCompetitionGame(id: String) = runRequest {
-        if (competition == null) return@runRequest
+    fun openCompetitionGame(id: String) = requests.run {
+        if (competition == null) return@run
         competitionGameId = id
-        page = Page.Scoreboard
+        navigate(CompetitionDestination.Scoreboard)
         requestCompetitionRefresh()
     }
 
@@ -340,14 +295,14 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         sendCompetitionPoint(gameId, action)
     }
 
-    private fun sendCompetitionPoint(gameId: String, action: PointAction) = runRequest(
+    private fun sendCompetitionPoint(gameId: String, action: PointAction) = requests.run(
         fallback = "Could not confirm the point. Retry the same point.",
     ) {
-        val current = competition ?: return@runRequest
+        val current = competition ?: return@run
         savedCompetition.savingPoint = true
         unconfirmedPoints = unconfirmedPoints + (gameId to action)
         try {
-            val saved = session.authenticated { competitionRepository.awardPoint(it, current.summary.id, gameId, action) }
+            val saved = session.authenticated { repository.awardPoint(it, current.summary.id, gameId, action) }
             refreshAfterWrite(current.summary.id, saved)
             unconfirmedPoints = unconfirmedPoints - gameId
         } catch (error: ApiFailure) {
@@ -361,12 +316,12 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun rematchCompetitionGame() = runRequest {
-        val current = competition ?: return@runRequest
-        val source = competitionGame ?: return@runRequest
-        if (!current.summary.isOpen || source.status != CompetitionGameStatus.Finished) return@runRequest
+    fun rematchCompetitionGame() = requests.run {
+        val current = competition ?: return@run
+        val source = competitionGame ?: return@run
+        if (!current.summary.isOpen || source.status != CompetitionGameStatus.Finished) return@run
         val created = try {
-            session.authenticated { competitionRepository.rematch(it, current.summary.id, source.id) }
+            session.authenticated { repository.rematch(it, current.summary.id, source.id) }
         } catch (error: ApiFailure) {
             if (error.status == 409) requestCompetitionRefresh()
             throw error
@@ -375,12 +330,12 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         competitionGameId = created.id
     }
 
-    fun abandonCompetitionGame() = runRequest {
-        val current = competition ?: return@runRequest
-        val game = competitionGame ?: return@runRequest
-        if (!current.summary.isOpen || game.status != CompetitionGameStatus.InProgress) return@runRequest
+    fun abandonCompetitionGame() = requests.run {
+        val current = competition ?: return@run
+        val game = competitionGame ?: return@run
+        if (!current.summary.isOpen || game.status != CompetitionGameStatus.InProgress) return@run
         try {
-            val saved = session.authenticated { competitionRepository.abandonGame(it, current.summary.id, game.id) }
+            val saved = session.authenticated { repository.abandonGame(it, current.summary.id, game.id) }
             refreshAfterWrite(current.summary.id, saved)
             unconfirmedPoints = unconfirmedPoints - game.id
         } catch (error: ApiFailure) {
@@ -392,63 +347,9 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun saveAvatar(uri: Uri?) = runRequest(fallback = "Could not update your photo. Try again.") {
-        directory.saveAvatar(uri)
-    }
-
-    suspend fun avatar(path: String) = directory.avatar(path)
-
-    fun endCompetition() = runRequest {
-        val id = competition?.summary?.id ?: return@runRequest
-        savedCompetition.applyEnd(session.authenticated { competitionRepository.endCompetition(it, id) })
+    fun endCompetition() = requests.run {
+        val id = competition?.summary?.id ?: return@run
+        savedCompetition.applyEnd(session.authenticated { repository.endCompetition(it, id) })
         stopCompetitionRefresh()
-    }
-
-    private suspend fun loadCompetitions() {
-        competitions = session.authenticated(competitionRepository::competitions)
-        directory.load()
-    }
-
-    private suspend fun handleRequestError(error: Exception, fallback: String) {
-        if (error is ApiFailure && error.requiresSignIn) {
-            session.expire()
-            resetProfileState()
-            message = "Sign in again to continue."
-            session.clearStoredCredential()
-        } else if (error is ApiFailure && error.code == "REGISTRATION_REQUIRED") {
-            session.requireRegistration()
-            resetProfileState()
-            message = error.message
-        } else {
-            message = if (error is ApiFailure) error.message else fallback
-        }
-    }
-
-    private fun resetProfileState() {
-        directory.clear()
-        competitions = null
-        savedCompetition.clear()
-        stopCompetitionRefresh()
-        page = Page.Competitions
-    }
-
-    private fun runRequest(
-        fallback: String = "Could not complete the request. Try again.",
-        operation: suspend () -> Unit,
-    ) {
-        if (busy) return
-        busy = true
-        message = null
-        viewModelScope.launch {
-            try {
-                operation()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                handleRequestError(error, fallback)
-            } finally {
-                busy = false
-            }
-        }
     }
 }

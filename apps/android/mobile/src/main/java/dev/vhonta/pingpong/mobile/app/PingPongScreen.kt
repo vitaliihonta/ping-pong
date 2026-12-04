@@ -46,17 +46,18 @@ import dev.vhonta.pingpong.mobile.ui.session.Registration
 import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
 
 @Composable
-internal fun PingPongScreen(model: PingPongModel) {
+internal fun PingPongScreen(model: PingPongViewModel) {
     val account = model.session.account
     val profile = account?.player
     val page = model.page
-    val viewingGame = page == PingPongModel.Page.CompetitionDetail || page == PingPongModel.Page.Scoreboard
-    val current = model.competition
-    val liveId = current?.summary?.id?.takeIf { viewingGame && model.foreground && current.summary.isOpen }
+    val viewingGame = page == PingPongViewModel.Page.CompetitionDetail || page == PingPongViewModel.Page.Scoreboard
+    val competitions = model.competition
+    val current = competitions.competition
+    val liveId = current?.summary?.id?.takeIf { viewingGame && competitions.foreground && current.summary.isOpen }
     val scroll = rememberScrollState()
     LaunchedEffect(page) { scroll.scrollTo(0) }
-    BackHandler(enabled = page == PingPongModel.Page.CompetitionDetail) { model.show(PingPongModel.Page.Competitions) }
-    BackHandler(enabled = page == PingPongModel.Page.Scoreboard) { model.backToCompetition() }
+    BackHandler(enabled = page == PingPongViewModel.Page.CompetitionDetail) { model.show(PingPongViewModel.Page.Competitions) }
+    BackHandler(enabled = page == PingPongViewModel.Page.Scoreboard) { competitions.backToCompetition() }
     Scaffold(
         topBar = {
             Surface(color = Color(UchihaTokens.header), contentColor = Color(UchihaTokens.headerText)) {
@@ -80,10 +81,10 @@ internal fun PingPongScreen(model: PingPongModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (liveId != null && !model.liveConnected) {
+            if (liveId != null && !competitions.liveConnected) {
                 Text("Checking for updates…", style = MaterialTheme.typography.bodySmall)
             }
-            if (viewingGame) model.competitionRefreshProblem?.let {
+            if (viewingGame) competitions.competitionRefreshProblem?.let {
                 Text(it, color = MaterialTheme.colorScheme.onSurface)
             }
             model.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurface) }
@@ -97,17 +98,26 @@ internal fun PingPongScreen(model: PingPongModel) {
                     ) { Text(if (retry) "Retry loading profile" else "Sign in") }
                 }
                 profile == null -> Registration(account.email, model.busy, model::register)
-                page == PingPongModel.Page.Players -> Directory(model, profile)
-                page == PingPongModel.Page.Competitions -> Competitions(model, profile)
-                page == PingPongModel.Page.CompetitionDetail -> CompetitionDetailScreen(model, profile)
-                page == PingPongModel.Page.Scoreboard -> CompetitionScoreboard(model, profile)
+                page == PingPongViewModel.Page.Players -> Directory(
+                    model.directory, profile, model.busy,
+                    refresh = { model.show(PingPongViewModel.Page.Players) },
+                    saveAvatar = model::saveAvatar,
+                    updateFriendship = model::updateFriendship,
+                )
+                page == PingPongViewModel.Page.Competitions -> Competitions(competitions, model.directory, profile) {
+                    model.show(PingPongViewModel.Page.Competitions)
+                }
+                page == PingPongViewModel.Page.CompetitionDetail -> CompetitionDetailScreen(
+                    competitions, profile, model.directory::avatar,
+                ) { model.show(PingPongViewModel.Page.Competitions) }
+                page == PingPongViewModel.Page.Scoreboard -> CompetitionScoreboard(competitions, profile, model.directory::avatar)
             }
         }
     }
 }
 
 @Composable
-private fun PhoneNavigation(model: PingPongModel) {
+private fun PhoneNavigation(model: PingPongViewModel) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Box {
         IconButton(
@@ -122,14 +132,14 @@ private fun PhoneNavigation(model: PingPongModel) {
                 text = { Text("Competitions") },
                 onClick = {
                     expanded = false
-                    model.show(PingPongModel.Page.Competitions)
+                    model.show(PingPongViewModel.Page.Competitions)
                 },
             )
             DropdownMenuItem(
                 text = { Text("Players") },
                 onClick = {
                     expanded = false
-                    model.show(PingPongModel.Page.Players)
+                    model.show(PingPongViewModel.Page.Players)
                 },
             )
         }

@@ -1,5 +1,6 @@
 package dev.vhonta.pingpong.mobile.ui.competitions
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,7 +38,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.vhonta.pingpong.mobile.app.PingPongModel
 import dev.vhonta.pingpong.mobile.data.competitions.Competition
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameSetup
@@ -45,7 +45,8 @@ import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionSummary
 import dev.vhonta.pingpong.mobile.data.players.FriendshipStatus
 import dev.vhonta.pingpong.mobile.data.players.Player
-import dev.vhonta.pingpong.mobile.ui.theme.PlayerAvatar
+import dev.vhonta.pingpong.mobile.ui.players.PlayerAvatar
+import dev.vhonta.pingpong.mobile.ui.players.PlayerDirectoryState
 import dev.vhonta.pingpong.mobile.ui.theme.StatusBadge
 import dev.vhonta.pingpong.mobile.ui.theme.UchihaStatus
 import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
@@ -55,27 +56,32 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-internal fun Competitions(model: PingPongModel, profile: Player) {
+internal fun Competitions(
+    state: CompetitionScreenState,
+    directory: PlayerDirectoryState,
+    profile: Player,
+    refresh: () -> Unit,
+) {
     Text("Competitions", style = MaterialTheme.typography.titleLarge)
-    model.players?.let {
+    directory.players?.let {
         CreateCompetitionForm(
             it,
             profile.id,
-            model.friendships.orEmpty().filterValues { status -> status == FriendshipStatus.Friends }.keys,
-            model.busy,
-            model::createCompetition,
+            directory.friendships.orEmpty().filterValues { status -> status == FriendshipStatus.Friends }.keys,
+            state.busy,
+            state::createCompetition,
         )
     }
     OutlinedButton(
-        onClick = { model.show(PingPongModel.Page.Competitions) },
-        enabled = !model.busy,
+        onClick = refresh,
+        enabled = !state.busy,
     ) { Text("Refresh competitions") }
-    model.competitions?.let { competitions ->
+    state.competitions?.let { competitions ->
         if (competitions.isEmpty()) Text("No competitions yet.")
         competitions.forEach { competition ->
             Card(
-                onClick = { model.openCompetition(competition.id) },
-                enabled = !model.busy,
+                onClick = { state.openCompetition(competition.id) },
+                enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -157,18 +163,23 @@ private fun CreateCompetitionForm(
 }
 
 @Composable
-internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
-    val competition = model.competition ?: return
+internal fun CompetitionDetailScreen(
+    state: CompetitionScreenState,
+    profile: Player,
+    loadAvatar: suspend (String) -> Bitmap?,
+    back: () -> Unit,
+) {
+    val competition = state.competition ?: return
     val summary = competition.summary
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         IconButton(
-            onClick = { model.show(PingPongModel.Page.Competitions) },
+            onClick = back,
             modifier = Modifier.semantics { contentDescription = "Back to competitions" },
-            enabled = !model.busy,
+            enabled = !state.busy,
         ) {
             Text("←", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.headlineSmall)
         }
-        TextButton(onClick = model::refreshCompetition, enabled = !model.refreshingCompetition) { Text("Refresh") }
+        TextButton(onClick = state::refreshCompetition, enabled = !state.refreshingCompetition) { Text("Refresh") }
     }
     Row(
         Modifier.fillMaxWidth(),
@@ -179,14 +190,14 @@ internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
         StatusBadge(summary.badge)
     }
     if (summary.isOpen) {
-        CompetitionGameForm(summary, model.busy, model::addCompetitionGame)
+        CompetitionGameForm(summary, state.busy, state::addCompetitionGame)
     }
     Text("Roster", style = MaterialTheme.typography.titleMedium)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             summary.roster.forEach { player ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PlayerAvatar(model, player)
+                    PlayerAvatar(loadAvatar, player)
                     Text(if (player.id == summary.organizer.id) "${player.displayName} · Organizer" else player.displayName)
                 }
             }
@@ -196,15 +207,15 @@ internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
     if (competition.games.isEmpty()) Text("No games yet.")
     competition.games.forEach { game ->
         Card(
-            onClick = { model.openCompetitionGame(game.id) },
-            enabled = !model.busy,
+            onClick = { state.openCompetitionGame(game.id) },
+            enabled = !state.busy,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 game.scores.forEach { score ->
                     val player = summary.scoringPlayer(score.playerId)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerAvatar(model, player)
+                        PlayerAvatar(loadAvatar, player)
                         Text(player.displayName, Modifier.weight(1f))
                         Text(score.points.toString(), style = MaterialTheme.typography.titleMedium)
                     }
@@ -216,7 +227,7 @@ internal fun CompetitionDetailScreen(model: PingPongModel, profile: Player) {
         }
     }
     if (summary.isOpen && summary.organizer.id == profile.id) {
-        EndCompetition(competition, model.busy, model::endCompetition)
+        EndCompetition(competition, state.busy, state::endCompetition)
     }
 }
 

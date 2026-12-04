@@ -1,0 +1,117 @@
+package dev.vhonta.pingpong.mobile.app
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionRepository
+import dev.vhonta.pingpong.mobile.data.network.ApiFailure
+import dev.vhonta.pingpong.mobile.data.players.PlayerRepository
+import dev.vhonta.pingpong.mobile.data.session.SessionRepository
+import dev.vhonta.pingpong.mobile.ui.RequestState
+import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionDestination
+import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionScreenState
+import dev.vhonta.pingpong.mobile.ui.players.PlayerDirectoryState
+import dev.vhonta.pingpong.mobile.ui.session.SessionState
+
+internal class PingPongViewModel(application: Application) : AndroidViewModel(application) {
+    private val playerRepository = PlayerRepository()
+    val session = SessionState(
+        SessionRepository(application, "${application.packageName}:/oauth/callback"),
+        playerRepository,
+    )
+    val directory = PlayerDirectoryState(playerRepository, session, application.contentResolver)
+    private val requests = RequestState(viewModelScope, ::resetProfile)
+    val competition = CompetitionScreenState(
+        viewModelScope,
+        CompetitionRepository(),
+        session,
+        requests,
+    ) { destination ->
+        page = when (destination) {
+            CompetitionDestination.Detail -> Page.CompetitionDetail
+            CompetitionDestination.Scoreboard -> Page.Scoreboard
+        }
+    }
+
+    private var initialized = false
+    val busy get() = requests.busy
+    val message get() = requests.message
+    var page by mutableStateOf(Page.Competitions)
+        private set
+
+    enum class Page { Competitions, Players, CompetitionDetail, Scoreboard }
+
+    fun initialize() {
+        if (initialized) return
+        initialized = true
+        if (session.pending == null) loadProfile()
+    }
+
+    private fun loadProfile() = requests.run {
+        session.loadProfile()
+        if (session.account?.player != null) loadCompetitions()
+    }
+
+    fun retryProfile() = loadProfile()
+
+    fun signIn() = requests.run(fallback = "Could not start sign-in. Try again.") {
+        session.startSignIn()
+    }
+
+    fun browserOpened(opened: Boolean) {
+        session.browserOpened(opened)
+        requests.showMessage(if (opened) "Finish signing in in your browser." else "Could not open the sign-in page.")
+    }
+
+    fun finishSignIn(uri: Uri) {
+        when (val callback = session.receiveCallback(uri)) {
+            null -> Unit
+            SessionState.Callback.Incomplete -> requests.showMessage("Sign-in did not complete. Try again.")
+            is SessionState.Callback.Exchange -> requests.run(fallback = "Could not complete sign-in. Try again.") {
+                session.finishSignIn(callback)
+                if (session.account?.player != null) loadCompetitions()
+            }
+        }
+    }
+
+    fun register(name: String) = requests.run {
+        if (session.register(name)) loadCompetitions()
+    }
+
+    fun show(page: Page) = requests.run {
+        this.page = page
+        if (page == Page.Competitions || page == Page.Players) competition.leaveDetail()
+        when (page) {
+            Page.Competitions -> loadCompetitions()
+            Page.Players -> directory.load()
+            Page.CompetitionDetail, Page.Scoreboard -> Unit
+        }
+    }
+
+    fun updateFriendship(playerId: String, accept: Boolean) = requests.run {
+        directory.updateFriendship(playerId, accept)
+    }
+
+    fun saveAvatar(uri: Uri?) = requests.run(fallback = "Could not update your photo. Try again.") {
+        directory.saveAvatar(uri)
+    }
+
+    fun updateForeground(active: Boolean) = competition.updateForeground(active)
+
+    private suspend fun loadCompetitions() {
+        competition.load()
+        directory.load()
+    }
+
+    private suspend fun resetProfile(error: ApiFailure) {
+        if (error.requiresSignIn) session.expire() else session.requireRegistration()
+        directory.clear()
+        competition.clear()
+        page = Page.Competitions
+        if (error.requiresSignIn) session.clearStoredCredential()
+    }
+}

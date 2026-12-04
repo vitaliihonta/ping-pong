@@ -1,5 +1,6 @@
 package dev.vhonta.pingpong.mobile.ui.competitions
 
+import android.graphics.Bitmap
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -46,13 +47,12 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.vhonta.pingpong.mobile.app.PingPongModel
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionScore
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionSummary
 import dev.vhonta.pingpong.mobile.data.players.Player
-import dev.vhonta.pingpong.mobile.ui.theme.PlayerAvatar
+import dev.vhonta.pingpong.mobile.ui.players.PlayerAvatar
 import dev.vhonta.pingpong.mobile.ui.theme.StatusBadge
 import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
 import dev.vhonta.pingpong.mobile.ui.theme.badge
@@ -65,10 +65,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
-    val summary = model.competition?.summary ?: return
-    TextButton(onClick = model::backToCompetition, enabled = !model.busy) { Text("Back to competition") }
-    val game = model.competitionGame
+internal fun CompetitionScoreboard(
+    state: CompetitionScreenState,
+    profile: Player,
+    loadAvatar: suspend (String) -> Bitmap?,
+) {
+    val summary = state.competition?.summary ?: return
+    TextButton(onClick = state::backToCompetition, enabled = !state.busy) { Text("Back to competition") }
+    val game = state.competitionGame
     if (game == null) {
         Text("This game could not be found in the competition.")
         return
@@ -97,13 +101,13 @@ internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
     if (largeText) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             game.scores.forEach { score ->
-                ScorePanel(model, summary, game, score, canScore, sawLive && !celebrated, { celebrated = true }, Modifier.fillMaxWidth())
+                ScorePanel(state, loadAvatar, summary, game, score, canScore, sawLive && !celebrated, { celebrated = true }, Modifier.fillMaxWidth())
             }
         }
     } else {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             game.scores.forEach { score ->
-                ScorePanel(model, summary, game, score, canScore, sawLive && !celebrated, { celebrated = true }, Modifier.weight(1f))
+                ScorePanel(state, loadAvatar, summary, game, score, canScore, sawLive && !celebrated, { celebrated = true }, Modifier.weight(1f))
             }
         }
     }
@@ -120,22 +124,22 @@ internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
         }
     }
     if (game.tied) Text("Tied")
-    if (model.savingPoint) Text("Saving point…")
+    if (state.savingPoint) Text("Saving point…")
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (organizer && model.canRetryPoint && !model.savingPoint && canScore) {
-            Button(onClick = model::retryCompetitionPoint, enabled = !model.busy) { Text("Retry point") }
+        if (organizer && state.canRetryPoint && !state.savingPoint && canScore) {
+            Button(onClick = state::retryCompetitionPoint, enabled = !state.busy) { Text("Retry point") }
         }
         if (canScore) {
             Button(
                 onClick = { confirmAbandon = true },
-                enabled = !model.busy,
+                enabled = !state.busy,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             ) { Text("Abandon game") }
         }
         if (organizer && summary.isOpen && game.status == CompetitionGameStatus.Finished) {
-            Button(onClick = model::rematchCompetitionGame, enabled = !model.busy) { Text("Rematch") }
+            Button(onClick = state::rematchCompetitionGame, enabled = !state.busy) { Text("Rematch") }
         }
-        OutlinedButton(onClick = model::refreshCompetition, enabled = !model.refreshingCompetition) { Text("Refresh game") }
+        OutlinedButton(onClick = state::refreshCompetition, enabled = !state.refreshingCompetition) { Text("Refresh game") }
     }
     if (confirmAbandon && canScore) {
         AlertDialog(
@@ -147,9 +151,9 @@ internal fun CompetitionScoreboard(model: PingPongModel, profile: Player) {
                 Button(
                     onClick = {
                         confirmAbandon = false
-                        model.abandonCompetitionGame()
+                        state.abandonCompetitionGame()
                     },
-                    enabled = !model.busy,
+                    enabled = !state.busy,
                 ) { Text("Abandon game") }
             },
         )
@@ -191,7 +195,8 @@ private fun SurfaceClock(time: String, running: Boolean) {
 
 @Composable
 private fun ScorePanel(
-    model: PingPongModel,
+    state: CompetitionScreenState,
+    loadAvatar: suspend (String) -> Bitmap?,
     summary: CompetitionSummary,
     game: CompetitionGame,
     score: CompetitionScore,
@@ -217,7 +222,7 @@ private fun ScorePanel(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(UchihaTokens.spaceSmall.dp),
         ) {
-            PlayerAvatar(model, player, 44.dp)
+            PlayerAvatar(loadAvatar, player, 44.dp)
             Text(
                 player.displayName,
                 fontSize = UchihaTokens.typePlayer.sp,
@@ -234,8 +239,8 @@ private fun ScorePanel(
             }
             if (canScore) {
                 Button(
-                    onClick = { model.awardCompetitionPoint(score.playerId) },
-                    enabled = !model.busy && !model.canRetryPoint,
+                    onClick = { state.awardCompetitionPoint(score.playerId) },
+                    enabled = !state.busy && !state.canRetryPoint,
                     modifier = Modifier.semantics { contentDescription = "Add one point for ${player.displayName}" },
                 ) { Text("+1 point") }
             }
