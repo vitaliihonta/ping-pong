@@ -1,0 +1,62 @@
+## Purpose
+
+Notify selected players about newly created competition games and give them a direct way to open the saved scoreboard.
+
+## ADDED Requirements
+
+### Requirement: Generate an invitation for each invited player
+
+When a competition game is created through game setup, the system SHALL save one invitation per selected player other than the creator. Each invitation SHALL identify the saved competition and game and SHALL be visible and actionable only by its recipient.
+
+#### Scenario: A creator starts a game for two other players
+
+- **WHEN** a signed-in player creates a game between two other eligible players
+- **THEN** each selected player receives one invitation for that game and the creator receives none
+
+#### Scenario: Game creation fails
+
+- **WHEN** a game creation request fails without saving a game
+- **THEN** no invitation is saved for that request
+
+#### Scenario: A different player tries to read or dismiss an invitation
+
+- **WHEN** a player requests or attempts to dismiss another player's invitation
+- **THEN** the system denies access without revealing or changing the invitation
+
+### Requirement: Present and open an invitation
+
+Signed-in recipients SHALL see pending invitations while using desktop or mobile web or Android phone, including invitations received while away once the app returns to the foreground. Each notice SHALL provide Open game and Dismiss. Open game SHALL open the saved scoreboard, and opening or dismissing an invitation SHALL clear its pending notice across clients.
+
+#### Scenario: An invitation arrives while a recipient browses another screen
+
+- **WHEN** an invitation arrives while a recipient uses the web or Android phone app
+- **THEN** web shows a dismissible banner and Android shows a non-blocking pop-up without navigating away automatically
+
+#### Scenario: Open a saved invitation
+
+- **WHEN** the recipient selects Open game
+- **THEN** the client opens the scoreboard for the invitation's exact competition and game, including its saved result if the game has since finished
+
+#### Scenario: Return after missing a notice
+
+- **WHEN** the recipient returns to the foreground after missing a notice
+- **THEN** the invitation appears if it is still pending and repeated reads do not create duplicate notices
+
+#### Scenario: Dismiss from another device
+
+- **WHEN** a recipient dismisses an invitation on one client
+- **THEN** their other clients clear the pending notice on reconciliation
+
+### Requirement: Hand off an invitation from a paired watch
+
+The Wear OS companion SHALL let a recipient hand off an invitation to the paired Android phone. The phone SHALL resolve the invitation against the signed-in recipient and open the exact game through the phone app.
+
+#### Scenario: Open a game from a paired watch
+
+- **WHEN** a recipient chooses to open a pending invitation on the paired phone from Wear OS
+- **THEN** the phone opens the corresponding scoreboard when available or offers an action to open it
+
+#### Scenario: The paired phone cannot confirm the invitation
+
+- **WHEN** the phone is unavailable or cannot confirm that the current player owns the invitation
+- **THEN** the watch reports that it could not open the game and no protected information is shown to another account

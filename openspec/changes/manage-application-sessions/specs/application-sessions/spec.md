@@ -1,0 +1,52 @@
+## Purpose
+
+Let registered players stay signed in across app restarts while Ping Pong controls renewal, expiry, and sign-out.
+
+## ADDED Requirements
+
+### Requirement: Issue time-limited application credentials
+
+Ping Pong SHALL issue signed JWT access tokens with a one-hour lifetime, bounded by the current session's expiry, and a revocable refresh token. The refresh credential SHALL expire seven days after the session is established. Renewing access SHALL preserve that deadline.
+
+#### Scenario: An access token expires within the session window
+
+- **WHEN** a signed-in client presents its current refresh token before the seven-day deadline
+- **THEN** Ping Pong issues a fresh access token without requiring interactive sign-in or extending the session deadline
+
+#### Scenario: The session reaches its deadline
+
+- **WHEN** a client attempts to use or renew the session at or after its seven-day deadline
+- **THEN** Ping Pong denies access and requires sign-in
+
+### Requirement: Restore sessions securely across client restarts
+
+The Android phone and web apps SHALL retain the refresh credential across restarts in platform-protected storage and use it to restore access without an interactive prompt. Web SHALL keep the refresh credential inaccessible to page scripts. A temporary connectivity failure SHALL leave a retryable session.
+
+#### Scenario: Return after closing the app or browser
+
+- **WHEN** a player reopens Android or web with a valid saved refresh credential
+- **THEN** the app restores access without opening the sign-in flow
+
+#### Scenario: Renewal is temporarily unavailable
+
+- **WHEN** renewal fails because of a temporary network or service error
+- **THEN** the client preserves the saved credential and offers retry
+
+#### Scenario: Credential rotation moved the session forward
+
+- **WHEN** the server completed renewal but the client missed the response
+- **THEN** retrying the same renewal within the recovery window restores the current session without creating a second session
+
+### Requirement: End an application session
+
+Ping Pong SHALL revoke the current device or browser session on successful sign-out and deny further API requests or new live subscriptions from it. Revocation SHALL also prevent renewal. An existing live connection SHALL end within its bounded lease.
+
+#### Scenario: A player signs out on one device
+
+- **WHEN** the player signs out online on one Android device or from one browser session
+- **THEN** that session can no longer read protected data or renew access, while other independently established sessions remain usable
+
+#### Scenario: A signed-out client reopens
+
+- **WHEN** the client reopens after sign-out
+- **THEN** the app requires an explicit sign-in and clears the previous player's private UI state
