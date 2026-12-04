@@ -1,6 +1,6 @@
 import { sql } from "kysely";
 import type { Database } from "./infrastructure/database/database.ts";
-import { queries } from "./queries.ts";
+import { queries } from "./infrastructure/database/schema.ts";
 
 type CompetitionRow = {
   id: string;

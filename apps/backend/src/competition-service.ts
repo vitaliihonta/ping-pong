@@ -10,8 +10,8 @@ import {
   recordPoint,
 } from "./competition-queries.ts";
 import { Database } from "./infrastructure/database/database.ts";
-import { publicPlayer } from "./players.ts";
-import { queries } from "./queries.ts";
+import { queries } from "./infrastructure/database/schema.ts";
+import { publicPlayer } from "./players/player.view.ts";
 
 function competitionView(row: CompetitionRow, roster: RosterRow[]) {
   return {

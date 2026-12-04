@@ -20,7 +20,8 @@ import {
   IsUUID,
 } from "class-validator";
 import { Competitions } from "./competition-service.ts";
-import { identityHeader, Players } from "./players.ts";
+import { identityHeader } from "./identity.ts";
+import { PlayersService } from "./players/players.service.ts";
 
 class NewCompetition {
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
@@ -71,7 +72,7 @@ function replyWithRevision<T>(
 @Controller("competitions")
 export class CompetitionsController {
   constructor(
-    @Inject(Players) private readonly players: Players,
+    @Inject(PlayersService) private readonly players: PlayersService,
     @Inject(Competitions) private readonly competitions: Competitions,
   ) {}
 

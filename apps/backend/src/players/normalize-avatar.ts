@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { apiError } from "./api-errors.ts";
+import { apiError } from "../api-errors.ts";
 
 export async function normalizeAvatar(bytes: unknown) {
   if (!Buffer.isBuffer(bytes) || !bytes.length) {

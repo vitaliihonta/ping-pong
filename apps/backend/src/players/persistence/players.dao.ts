@@ -1,41 +1,8 @@
-import {
-  DummyDriver,
-  Kysely,
-  SqliteAdapter,
-  SqliteIntrospector,
-  SqliteQueryCompiler,
-} from "kysely";
+import { Inject, Injectable } from "@nestjs/common";
+import { Database } from "../../infrastructure/database/database.ts";
+import { queries } from "../../infrastructure/database/schema.ts";
 
-interface PlayerRow {
-  id: string;
-  email: string;
-  display_name: string;
-  created_at: string;
-  avatar_key?: string | null;
-}
-
-export interface FriendshipRow {
-  first_player_id: string;
-  second_player_id: string;
-  requester_id: string;
-  accepted_at: string | null;
-}
-
-export const queries = new Kysely<{
-  players: PlayerRow;
-  player_friendships: FriendshipRow;
-  avatar_cleanup: { object_key: string; eligible_at: string };
-}>({
-  dialect: {
-    createAdapter: () => new SqliteAdapter(),
-    createDriver: () => new DummyDriver(),
-    createIntrospector: (db) => new SqliteIntrospector(db),
-    createQueryCompiler: () => new SqliteQueryCompiler(),
-  },
-});
-
-export const queriesFor = {
-  health: () => queries.selectNoFrom((eb) => eb.val(1).as("ready")),
+const playerQueries = {
   findPlayer: ({ email }: { email: string }) =>
     queries.selectFrom("players").selectAll().where("email", "=", email),
   registerPlayer: ({
@@ -92,3 +59,56 @@ export const queriesFor = {
       .orderBy("display_name")
       .orderBy("id"),
 };
+
+@Injectable()
+export class PlayersDao {
+  constructor(@Inject(Database) private readonly database: Database) {}
+
+  async find(email: string) {
+    const [row] = await this.database.query(
+      playerQueries.findPlayer({ email }).compile(),
+    );
+    return row;
+  }
+
+  async register(input: Parameters<typeof playerQueries.registerPlayer>[0]) {
+    const [row] = await this.database.query(
+      playerQueries.registerPlayer(input).compile(),
+    );
+    return row;
+  }
+
+  async avatarFor(id: string) {
+    const [row] = await this.database.query(
+      playerQueries.avatarFor(id).compile(),
+    );
+    return row?.avatar_key;
+  }
+
+  async swapAvatar(id: string, previous: string | null, next: string | null) {
+    const [row] = await this.database.query(
+      playerQueries.swapAvatar(id, previous, next).compile(),
+    );
+    return row;
+  }
+
+  queueAvatar(key: string, eligibleAt: string) {
+    return this.database.query(
+      playerQueries.queueAvatar(key, eligibleAt).compile(),
+    );
+  }
+
+  removeAvatarFromQueue(key: string) {
+    return this.database.query(
+      playerQueries.removeAvatarFromQueue(key).compile(),
+    );
+  }
+
+  retiredAvatars(now: string) {
+    return this.database.query(playerQueries.retiredAvatars(now).compile());
+  }
+
+  list() {
+    return this.database.query(playerQueries.listPlayers().compile());
+  }
+}

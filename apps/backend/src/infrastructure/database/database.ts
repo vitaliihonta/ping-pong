@@ -1,8 +1,8 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import type { CompiledQuery } from "kysely";
 import { apiError } from "../../api-errors.ts";
-import { queriesFor } from "../../queries.ts";
 import { executeD1, executeD1Batch } from "./d1.client.ts";
+import { queries } from "./schema.ts";
 
 @Injectable()
 export class Database {
@@ -30,7 +30,9 @@ export class Database {
 
   async health(): Promise<{ status: "ok" }> {
     try {
-      const [row] = await this.query(queriesFor.health().compile());
+      const [row] = await this.query(
+        queries.selectNoFrom((eb) => eb.val(1).as("ready")).compile(),
+      );
       if (row?.ready === 1) return { status: "ok" };
     } catch {
       // Preserve the health endpoint response for unavailable databases.

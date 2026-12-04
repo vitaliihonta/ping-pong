@@ -8,7 +8,7 @@ import {
   executeD1,
   executeD1Batch,
 } from "../apps/backend/src/infrastructure/database/d1.client.ts";
-import { queries, queriesFor } from "../apps/backend/src/queries.ts";
+import { queries } from "../apps/backend/src/infrastructure/database/schema.ts";
 
 import { avatarHostname, fetchAvatar } from "./avatar-gateway.js";
 import { d1Hostname, fetchD1 } from "./d1-gateway.js";
@@ -55,7 +55,7 @@ function openLocalDatabase(t) {
 test("backend sends compiled SQL to the private D1 query endpoint", async (t) => {
   const rows = await executeLocally(
     await openLocalDatabase(t),
-    queriesFor.health().compile(),
+    queries.selectNoFrom((eb) => eb.val(1).as("ready")).compile(),
   );
   assert.equal(rows[0].ready, 1);
 });
@@ -82,7 +82,10 @@ test("D1 transport rejects wrong hosts, routes, methods, and payloads", async ()
     503,
   );
   await assert.rejects(
-    executeLocally(undefined, queriesFor.health().compile()),
+    executeLocally(
+      undefined,
+      queries.selectNoFrom((eb) => eb.val(1).as("ready")).compile(),
+    ),
     /request failed/,
   );
 });
@@ -321,8 +324,12 @@ test("NestJS player and competition API persists and authorizes requests through
   await app.listen(0, "127.0.0.1");
 
   const fetchHttp = fetch;
+  let failAvatarUpload = false;
   t.mock.method(globalThis, "fetch", (url, options) => {
     if (url.startsWith(`http://${avatarHostname}/`)) {
+      if (failAvatarUpload && options.method === "PUT") {
+        return Promise.resolve(new Response(null, { status: 503 }));
+      }
       return fetchAvatar(
         new Request(url, {
           ...options,
@@ -497,6 +504,10 @@ test("NestJS player and competition API persists and authorizes requests through
     Buffer.from(await savedPhoto.arrayBuffer()),
   ).metadata();
   assert.equal(metadata.width, 256);
+  failAvatarUpload = true;
+  assert.equal((await upload(image)).status, 503);
+  failAvatarUpload = false;
+  assert.equal((await readPhoto(firstUrl, sam)).status, 200);
   const replaced = await upload(image);
   assert.equal(replaced.status, 201);
   const secondUrl = (await replaced.json()).player.avatarUrl;
