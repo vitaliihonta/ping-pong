@@ -311,6 +311,87 @@ async function checkMigrationAndOperations(database) {
     .run();
 }
 
+test("D1 session storage preserves profiles and rotates and revokes sessions independently", async (t) => {
+  const database = await openLocalDatabase(t);
+  await migrate(database);
+  const playerId = randomUUID();
+  await database
+    .prepare(
+      "INSERT INTO players (id, email, display_name, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(playerId, "session@example.com", "Session Player", "2026-12-04")
+    .run();
+  const profiles = await database.prepare("SELECT * FROM players").all();
+  await migrate(database, "0008_application_sessions.sql");
+  assert.deepEqual(
+    (await database.prepare("SELECT * FROM players").all()).results,
+    profiles.results,
+  );
+
+  const { Database } = await import(
+    "../apps/backend/dist/infrastructure/database/database.js"
+  );
+  const { SessionsDao } = await import(
+    "../apps/backend/dist/sessions/persistence/sessions.dao.js"
+  );
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    assert.equal(url, `http://${d1Hostname}/query`);
+    return fetchD1(new Request(url, options), database);
+  });
+  const dao = new SessionsDao(new Database());
+  const issuedAt = 1_800_000_000;
+  const expiresAt = issuedAt + 7 * 24 * 60 * 60;
+  const laptop = { id: randomUUID(), playerId, issuedAt, expiresAt };
+  const phone = { ...laptop, id: randomUUID() };
+  await dao.create({ ...laptop, refreshDigest: "laptop-digest" });
+  await dao.create({ ...phone, refreshDigest: "phone-digest" });
+  assert.deepEqual(await dao.findActive(laptop.id, expiresAt - 1), laptop);
+  assert.equal(await dao.findActive(laptop.id, expiresAt), undefined);
+  assert.equal(
+    await dao.rotate(laptop.id, "laptop-digest", "late", expiresAt),
+    undefined,
+  );
+  assert.equal(
+    await dao.rotate(laptop.id, "laptop-digest", "laptop-digest", issuedAt + 1),
+    undefined,
+  );
+
+  const rotated = await Promise.all([
+    dao.rotate(laptop.id, "laptop-digest", "next-a", issuedAt + 1),
+    dao.rotate(laptop.id, "laptop-digest", "next-b", issuedAt + 1),
+  ]);
+  assert.deepEqual(rotated.filter(Boolean), [laptop]);
+  const winner = rotated[0] ? "next-a" : "next-b";
+  assert.equal(
+    await dao.rotate(laptop.id, winner, "laptop-digest", issuedAt + 2),
+    undefined,
+  );
+  assert.deepEqual(
+    (
+      await database
+        .prepare(
+          "SELECT refresh_digest FROM application_session_consumed_tokens WHERE session_id = ?",
+        )
+        .bind(laptop.id)
+        .all()
+    ).results,
+    [{ refresh_digest: "laptop-digest" }],
+  );
+
+  await dao.revoke(laptop.id, issuedAt + 3);
+  await dao.revoke(laptop.id, issuedAt + 4);
+  assert.equal(await dao.findActive(laptop.id, issuedAt + 4), undefined);
+  assert.equal(
+    await dao.rotate(laptop.id, winner, "after-revocation", issuedAt + 4),
+    undefined,
+  );
+  assert.deepEqual(await dao.findActive(phone.id, issuedAt + 4), phone);
+  assert.deepEqual(
+    await dao.rotate(phone.id, "phone-digest", "phone-next", issuedAt + 4),
+    phone,
+  );
+});
+
 test("NestJS player and competition API persists and authorizes requests through D1", async (t) => {
   const local = localBindings(t);
   const database = await local.getD1Database("DB");
