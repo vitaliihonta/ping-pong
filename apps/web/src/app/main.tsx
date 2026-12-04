@@ -6,10 +6,12 @@ import {
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
-import { currentPlayerQuery } from "@/entities/player/api";
-import { CompetitionsPage } from "@/pages/competitions";
-import { CompetitionDetail } from "@/pages/competitions/detail";
-import { CompetitionScoreboard } from "@/pages/competitions/scoreboard";
+import { currentPlayerQuery } from "@/entities/player";
+import {
+  CompetitionDetail,
+  CompetitionScoreboard,
+  CompetitionsPage,
+} from "@/pages/competitions";
 import { PlayersPage } from "@/pages/players";
 import { Registration } from "@/pages/registration";
 import { ApiError } from "@/shared/api/request";
@@ -18,7 +20,7 @@ import { DesktopNavigation, MobileNavigation } from "./navigation";
 import "./styles.css";
 
 const DesignPrototype = import.meta.env.DEV
-  ? lazy(() => import("@/pages/competitions/design-prototype"))
+  ? lazy(() => import("@/pages/competitions/ui/design-prototype"))
   : null;
 
 function App() {

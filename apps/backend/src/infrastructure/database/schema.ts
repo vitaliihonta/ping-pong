@@ -1,0 +1,35 @@
+import {
+  DummyDriver,
+  Kysely,
+  SqliteAdapter,
+  SqliteIntrospector,
+  SqliteQueryCompiler,
+} from "kysely";
+
+export interface PlayerRow {
+  id: string;
+  email: string;
+  display_name: string;
+  created_at: string;
+  avatar_key?: string | null;
+}
+
+export interface FriendshipRow {
+  first_player_id: string;
+  second_player_id: string;
+  requester_id: string;
+  accepted_at: string | null;
+}
+
+export const queries = new Kysely<{
+  players: PlayerRow;
+  player_friendships: FriendshipRow;
+  avatar_cleanup: { object_key: string; eligible_at: string };
+}>({
+  dialect: {
+    createAdapter: () => new SqliteAdapter(),
+    createDriver: () => new DummyDriver(),
+    createIntrospector: (db) => new SqliteIntrospector(db),
+    createQueryCompiler: () => new SqliteQueryCompiler(),
+  },
+});

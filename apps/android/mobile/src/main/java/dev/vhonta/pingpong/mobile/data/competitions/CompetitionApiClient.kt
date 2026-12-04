@@ -1,0 +1,74 @@
+package dev.vhonta.pingpong.mobile.data.competitions
+
+import android.net.Uri
+import dev.vhonta.pingpong.mobile.data.network.apiRequest
+import dev.vhonta.pingpong.mobile.data.network.objects
+import dev.vhonta.pingpong.mobile.data.players.toPlayer
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class CompetitionApiClient(private val token: String) {
+    fun competitions(): List<CompetitionSummary> =
+        request("competitions").getJSONArray("competitions").objects { it.toCompetitionSummary() }
+
+    fun competition(id: String): Competition = request("competitions/${Uri.encode(id)}").toCompetition()
+
+    fun createCompetition(name: String, playerIds: List<String>): Competition {
+        val body = JSONObject().put("name", name).put("playerIds", JSONArray(playerIds))
+        return request("competitions", body).toCompetition()
+    }
+
+    fun addCompetitionGame(id: String, setup: CompetitionGameSetup): CompetitionGame {
+        val body = JSONObject().put("firstPlayerId", setup.firstPlayerId)
+            .put("secondPlayerId", setup.secondPlayerId).put("target", setup.target)
+        return request("competitions/${Uri.encode(id)}/games", body).toCompetitionGame()
+    }
+
+    fun awardPoint(id: String, gameId: String, action: PointAction): CompetitionGame {
+        val body = JSONObject().put("playerId", action.playerId).put("actionId", action.actionId)
+        return request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/points", body)
+            .toCompetitionGame()
+    }
+
+    fun rematch(id: String, gameId: String): CompetitionGame =
+        request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/rematch", JSONObject())
+            .toCompetitionGame()
+
+    fun abandonGame(id: String, gameId: String): CompetitionGame =
+        request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/abandon", JSONObject())
+            .toCompetitionGame()
+
+    fun endCompetition(id: String): Competition =
+        request("competitions/${Uri.encode(id)}/end", JSONObject()).toCompetition()
+
+    private fun request(path: String, body: JSONObject? = null) = apiRequest(token, path, body)
+}
+
+private fun JSONObject.toCompetitionSummary() = CompetitionSummary(
+    id = getString("id"),
+    name = getString("name"),
+    organizer = getJSONObject("organizer").toPlayer(),
+    roster = getJSONArray("roster").objects { it.toPlayer() },
+    createdAt = getString("createdAt"),
+    isOpen = getString("status") == "open",
+)
+
+private fun JSONObject.toCompetition() = Competition(
+    summary = toCompetitionSummary(),
+    games = getJSONArray("games").objects { it.toCompetitionGame() },
+    revision = optLong("revision", 0),
+)
+
+private fun JSONObject.toCompetitionGame(): CompetitionGame {
+    val status = getString("status")
+    return CompetitionGame(
+        id = getString("id"),
+        target = getInt("target"),
+        status = CompetitionGameStatus.entries.first { it.wireValue == status },
+        tied = getBoolean("tied"),
+        winnerId = if (isNull("winnerId")) null else getString("winnerId"),
+        createdAt = optString("createdAt"),
+        endedAt = if (isNull("endedAt")) null else getString("endedAt"),
+        scores = getJSONArray("players").objects { CompetitionScore(it.getString("id"), it.getLong("score")) },
+    )
+}

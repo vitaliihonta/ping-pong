@@ -1,0 +1,287 @@
+package dev.vhonta.pingpong.mobile.ui.competitions
+
+import android.graphics.Bitmap
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionScore
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionSummary
+import dev.vhonta.pingpong.mobile.data.players.Player
+import dev.vhonta.pingpong.mobile.ui.players.PlayerAvatar
+import dev.vhonta.pingpong.mobile.ui.theme.StatusBadge
+import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
+import dev.vhonta.pingpong.mobile.ui.theme.badge
+import dev.vhonta.pingpong.mobile.ui.theme.playerTint
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+@Composable
+internal fun CompetitionScoreboard(
+    state: CompetitionScreenState,
+    profile: Player,
+    loadAvatar: suspend (String) -> Bitmap?,
+) {
+    val summary = state.competition?.summary ?: return
+    TextButton(onClick = state::backToCompetition, enabled = !state.busy) { Text("Back to competition") }
+    val game = state.competitionGame
+    if (game == null) {
+        Text("This game could not be found in the competition.")
+        return
+    }
+    val organizer = summary.organizer.id == profile.id
+    val canScore = organizer && summary.isOpen && game.status == CompetitionGameStatus.InProgress
+    var confirmAbandon by rememberSaveable(game.id) { mutableStateOf(false) }
+    var sawLive by rememberSaveable(game.id) {
+        mutableStateOf(game.status == CompetitionGameStatus.InProgress)
+    }
+    var celebrated by rememberSaveable(game.id) { mutableStateOf(false) }
+    LaunchedEffect(game.id, game.status) {
+        if (game.status == CompetitionGameStatus.InProgress) sawLive = true
+    }
+
+    val scoreDescription = game.scores.joinToString(" to ") { it.points.toString() }
+    if (game.status != CompetitionGameStatus.InProgress) {
+        StatusBadge(game.status.badge, Modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = "${game.status.badge.label}. ${summary.result(game)}. Score $scoreDescription."
+        })
+    }
+    Text("First to ${game.target} · Win by 2", style = MaterialTheme.typography.titleMedium)
+    GameClock(game)
+    val largeText = LocalDensity.current.fontScale >= 1.4f
+    if (largeText) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            game.scores.forEach { score ->
+                ScorePanel(state, loadAvatar, summary, game, score, canScore, sawLive && !celebrated, { celebrated = true }, Modifier.fillMaxWidth())
+            }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            game.scores.forEach { score ->
+                ScorePanel(state, loadAvatar, summary, game, score, canScore, sawLive && !celebrated, { celebrated = true }, Modifier.weight(1f))
+            }
+        }
+    }
+    val totalPoints = game.scores.sumOf { it.points }
+    val reminderInterval = if (game.target == 11) 2 else 5
+    if (game.status == CompetitionGameStatus.InProgress && totalPoints > 0 && totalPoints % reminderInterval == 0L) {
+        Surface(
+            color = Color(UchihaTokens.live),
+            contentColor = Color(UchihaTokens.liveText),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Text("Switch hands", Modifier.padding(12.dp), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+    }
+    if (game.tied) Text("Tied")
+    if (state.savingPoint) Text("Saving point…")
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (organizer && state.canRetryPoint && !state.savingPoint && canScore) {
+            Button(onClick = state::retryCompetitionPoint, enabled = !state.busy) { Text("Retry point") }
+        }
+        if (canScore) {
+            Button(
+                onClick = { confirmAbandon = true },
+                enabled = !state.busy,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) { Text("Abandon game") }
+        }
+        if (organizer && summary.isOpen && game.status == CompetitionGameStatus.Finished) {
+            Button(onClick = state::rematchCompetitionGame, enabled = !state.busy) { Text("Rematch") }
+        }
+        OutlinedButton(onClick = state::refreshCompetition, enabled = !state.refreshingCompetition) { Text("Refresh game") }
+    }
+    if (confirmAbandon && canScore) {
+        AlertDialog(
+            onDismissRequest = { confirmAbandon = false },
+            title = { Text("Abandon this game?") },
+            text = { Text("The score and elapsed time will be saved. Other games can continue.") },
+            dismissButton = { TextButton(onClick = { confirmAbandon = false }) { Text("Keep playing") } },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmAbandon = false
+                        state.abandonCompetitionGame()
+                    },
+                    enabled = !state.busy,
+                ) { Text("Abandon game") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun GameClock(game: CompetitionGame) {
+    var now by remember(game.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(game.id, game.status) {
+        while (game.status == CompetitionGameStatus.InProgress) {
+            now = System.currentTimeMillis()
+            delay(250)
+        }
+    }
+    val start = remember(game.createdAt) { parseTime(game.createdAt) }
+    val stop = if (game.status == CompetitionGameStatus.InProgress) now else remember(game.endedAt) { parseTime(game.endedAt) }
+    if (start == null || stop == null) {
+        Text("Duration unavailable", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val elapsed = ((stop - start).coerceAtLeast(0L)) / 1000
+    val time = String.format(Locale.ROOT, "%02d:%02d", elapsed / 60, elapsed % 60)
+    SurfaceClock(time, game.status == CompetitionGameStatus.InProgress)
+}
+
+@Composable
+private fun SurfaceClock(time: String, running: Boolean) {
+    val state = if (running) "running" else "stopped"
+    Surface(
+        color = Color(if (running) UchihaTokens.live else UchihaTokens.abandoned),
+        contentColor = Color(if (running) UchihaTokens.liveText else UchihaTokens.abandonedText),
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.semantics { contentDescription = "Elapsed game time, $state: $time" },
+    ) {
+        Text(time, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = UchihaTokens.typeTimer.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ScorePanel(
+    state: CompetitionScreenState,
+    loadAvatar: suspend (String) -> Bitmap?,
+    summary: CompetitionSummary,
+    game: CompetitionGame,
+    score: CompetitionScore,
+    canScore: Boolean,
+    animateWinner: Boolean,
+    onCelebrated: () -> Unit,
+    modifier: Modifier,
+) {
+    val player = summary.scoringPlayer(score.playerId)
+    val won = game.status == CompetitionGameStatus.Finished && game.winnerId == player.id
+    val dimmed = game.status == CompetitionGameStatus.Finished && !won
+    val opacity by animateFloatAsState(
+        targetValue = if (dimmed) 0.42f else 1f,
+        animationSpec = tween(450),
+        label = "Runner-up fade",
+    )
+    Card(
+        modifier = modifier.alpha(opacity),
+        colors = CardDefaults.cardColors(containerColor = playerTint(player.displayName)),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(UchihaTokens.spaceMedium.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(UchihaTokens.spaceSmall.dp),
+        ) {
+            PlayerAvatar(loadAvatar, player, 44.dp)
+            Text(
+                player.displayName,
+                fontSize = UchihaTokens.typePlayer.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.titleLarge.copy(lineBreak = LineBreak.Heading),
+            )
+            Box(Modifier.fillMaxWidth().sizeIn(minHeight = 86.dp), contentAlignment = Alignment.Center) {
+                if (won) VictoryHalo(Modifier.matchParentSize(), animateWinner, onCelebrated)
+                Text(
+                    score.points.toString(), fontSize = UchihaTokens.typeScore.sp, fontWeight = FontWeight.Bold,
+                    modifier = if (won) Modifier.semantics { contentDescription = "Winner, ${score.points} points" } else Modifier,
+                )
+            }
+            if (canScore) {
+                Button(
+                    onClick = { state.awardCompetitionPoint(score.playerId) },
+                    enabled = !state.busy && !state.canRetryPoint,
+                    modifier = Modifier.semantics { contentDescription = "Add one point for ${player.displayName}" },
+                ) { Text("+1 point") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VictoryHalo(modifier: Modifier, animate: Boolean, onCelebrated: () -> Unit) {
+    val context = LocalContext.current
+    val progress = remember { Animatable(if (animate) 0f else 1f) }
+    LaunchedEffect(animate) {
+        val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        if (animate && scale > 0f) {
+            repeat(3) {
+                progress.snapTo(0f)
+                progress.animateTo(1f, tween(durationMillis = 950))
+            }
+        } else {
+            progress.snapTo(1f)
+        }
+        if (animate) onCelebrated()
+    }
+    Canvas(modifier) {
+        val spread = progress.value
+        for (index in 0 until 10) {
+            val angle = index * (2 * PI / 10)
+            val distance = if (index % 2 == 0) 0.47f else 0.36f
+            val offset = Offset(
+                cos(angle).toFloat() * size.width * distance,
+                sin(angle).toFloat() * size.height * distance,
+            ) * spread
+            drawCircle(
+                color = Color(if (index % 2 == 0) UchihaTokens.action else UchihaTokens.rose),
+                radius = (4f - spread * 1.6f).dp.toPx(),
+                center = center + offset,
+                alpha = if (spread < 0.12f) spread / 0.12f else 1f - 0.38f * spread,
+            )
+        }
+    }
+}
+
+private fun parseTime(value: String?): Long? =
+    value?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }

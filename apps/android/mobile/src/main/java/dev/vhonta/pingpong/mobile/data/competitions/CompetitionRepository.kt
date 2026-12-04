@@ -1,0 +1,32 @@
+package dev.vhonta.pingpong.mobile.data.competitions
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal class CompetitionRepository {
+    suspend fun competitions(token: String) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).competitions() }
+
+    suspend fun competition(token: String, id: String) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).competition(id) }
+
+    suspend fun createCompetition(token: String, name: String, playerIds: List<String>) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).createCompetition(name, playerIds) }
+
+    suspend fun addCompetitionGame(token: String, id: String, setup: CompetitionGameSetup) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).addCompetitionGame(id, setup) }
+
+    suspend fun awardPoint(token: String, id: String, gameId: String, action: PointAction) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).awardPoint(id, gameId, action) }
+
+    suspend fun rematch(token: String, id: String, gameId: String) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).rematch(id, gameId) }
+
+    suspend fun abandonGame(token: String, id: String, gameId: String) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).abandonGame(id, gameId) }
+
+    suspend fun endCompetition(token: String, id: String) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).endCompetition(id) }
+
+    fun events(token: String, id: String) = competitionEvents(id, token)
+}

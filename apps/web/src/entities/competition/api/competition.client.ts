@@ -1,0 +1,61 @@
+import { request } from "@/shared/api/request";
+import type {
+  Competition,
+  CompetitionGame,
+  CompetitionSummary,
+  PointAction,
+} from "../model/competition";
+
+export function fetchCompetitions(signal: AbortSignal) {
+  return request<{ competitions: CompetitionSummary[] }>("competitions", {
+    signal,
+  });
+}
+
+export function fetchCompetition(id: string, signal: AbortSignal) {
+  return request<Competition>(competitionPath(id), { signal });
+}
+
+export const competitionHref = (id: string) =>
+  `/competitions/${encodeURIComponent(id)}`;
+
+const competitionPath = (id: string) => competitionHref(id).slice(1);
+
+export const competitionGameHref = (id: string, gameId: string) =>
+  `${competitionHref(id)}/games/${encodeURIComponent(gameId)}`;
+
+export function createCompetition(body: { name: string; playerIds: string[] }) {
+  return request<Competition>("competitions", { body });
+}
+
+export function createCompetitionGame(
+  id: string,
+  body: { firstPlayerId: string; secondPlayerId: string; target: 11 | 21 },
+) {
+  return request<CompetitionGame>(`${competitionPath(id)}/games`, { body });
+}
+
+export function createRematch(id: string, gameId: string) {
+  return request<CompetitionGame>(
+    `${competitionGameHref(id, gameId).slice(1)}/rematch`,
+    { body: {} },
+  );
+}
+
+export function awardPoint(id: string, gameId: string, body: PointAction) {
+  return request<CompetitionGame>(
+    `${competitionGameHref(id, gameId).slice(1)}/points`,
+    { body },
+  );
+}
+
+export function endCompetition(id: string) {
+  return request<Competition>(`${competitionPath(id)}/end`, { body: {} });
+}
+
+export function abandonGame(id: string, gameId: string) {
+  return request<CompetitionGame>(
+    `${competitionGameHref(id, gameId).slice(1)}/abandon`,
+    { body: {} },
+  );
+}
