@@ -1,12 +1,13 @@
 import { Module } from "@nestjs/common";
-import { Competitions } from "../competition-service.ts";
-import { CompetitionsController } from "../competitions.ts";
 import { DatabaseModule } from "../infrastructure/database/database.module.ts";
 import { PlayersModule } from "../players/players.module.ts";
+import { CompetitionsService } from "./competitions.service.ts";
+import { CompetitionsController } from "./http/competitions.controller.ts";
+import { CompetitionsDao } from "./persistence/competitions.dao.ts";
 
 @Module({
   imports: [DatabaseModule, PlayersModule],
   controllers: [CompetitionsController],
-  providers: [Competitions],
+  providers: [CompetitionsDao, CompetitionsService],
 })
 export class CompetitionsModule {}

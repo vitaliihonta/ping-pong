@@ -10,49 +10,16 @@ import {
   Post,
   Res,
 } from "@nestjs/common";
-import { Transform } from "class-transformer";
+import { identityHeader } from "../../identity.ts";
+import { PlayersService } from "../../players/players.service.ts";
+import { CompetitionsService } from "../competitions.service.ts";
+
+// biome-ignore lint/style/useImportType: Nest needs the DTOs at runtime for validation metadata.
 import {
-  ArrayMinSize,
-  IsArray,
-  IsIn,
-  IsNotEmpty,
-  IsString,
-  IsUUID,
-} from "class-validator";
-import { Competitions } from "./competition-service.ts";
-import { identityHeader } from "./identity.ts";
-import { PlayersService } from "./players/players.service.ts";
-
-class NewCompetition {
-  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
-  @IsString({ message: "Enter a competition name." })
-  @IsNotEmpty({ message: "Enter a competition name." })
-  name!: string;
-
-  @IsArray()
-  @ArrayMinSize(2)
-  @IsUUID("4", { each: true })
-  playerIds!: string[];
-}
-
-class NewCompetitionGame {
-  @IsUUID("4")
-  firstPlayerId!: string;
-
-  @IsUUID("4")
-  secondPlayerId!: string;
-
-  @IsIn([11, 21])
-  target!: number;
-}
-
-class AwardPoint {
-  @IsUUID("4")
-  playerId!: string;
-
-  @IsUUID("4")
-  actionId!: string;
-}
+  AwardPoint,
+  NewCompetition,
+  NewCompetitionGame,
+} from "./competition.dto.ts";
 
 function replyWithRevision<T>(
   response: ServerResponse,
@@ -73,7 +40,8 @@ function replyWithRevision<T>(
 export class CompetitionsController {
   constructor(
     @Inject(PlayersService) private readonly players: PlayersService,
-    @Inject(Competitions) private readonly competitions: Competitions,
+    @Inject(CompetitionsService)
+    private readonly competitions: CompetitionsService,
   ) {}
 
   @Get()

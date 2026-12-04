@@ -1,17 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
-import { apiError } from "./api-errors.ts";
+import { apiError } from "../api-errors.ts";
+import { publicPlayer } from "../players/player.view.ts";
 import {
   type CompetitionGameRow,
   type CompetitionRow,
-  closeCompetition,
-  competitionQueries,
+  CompetitionsDao,
   type RosterRow,
-  recordPoint,
-} from "./competition-queries.ts";
-import { Database } from "./infrastructure/database/database.ts";
-import { queries } from "./infrastructure/database/schema.ts";
-import { publicPlayer } from "./players/player.view.ts";
+} from "./persistence/competitions.dao.ts";
 
 function competitionView(row: CompetitionRow, roster: RosterRow[]) {
   return {
@@ -76,15 +72,11 @@ function requireOrganizer(competition: CompetitionRow, playerId: string) {
 }
 
 @Injectable()
-export class Competitions {
-  constructor(@Inject(Database) private readonly database: Database) {}
+export class CompetitionsService {
+  constructor(@Inject(CompetitionsDao) private readonly dao: CompetitionsDao) {}
 
   async detail(id: string) {
-    const [[competition], roster, games] = await this.database.batch([
-      competitionQueries.find(id).compile(queries),
-      competitionQueries.roster(id).compile(queries),
-      competitionQueries.games(id).compile(queries),
-    ]);
+    const { competition, roster, games } = await this.dao.detail(id);
     const saved = requireCompetition(competition);
     return {
       ...competitionView(saved, roster),
@@ -94,10 +86,7 @@ export class Competitions {
   }
 
   async list() {
-    const [competitions, roster] = await this.database.batch([
-      competitionQueries.list().compile(queries),
-      competitionQueries.listRoster().compile(queries),
-    ]);
+    const { competitions, roster } = await this.dao.list();
     const members = Map.groupBy(roster, (player) => player.competition_id);
     return {
       competitions: competitions.map((competition) =>
@@ -120,13 +109,13 @@ export class Competitions {
     }
 
     const id = randomUUID();
-    const roster = JSON.stringify(playerIds);
-    const [[created]] = await this.database.batch([
-      competitionQueries
-        .create(id, input.name, organizerId, new Date().toISOString(), roster)
-        .compile(queries),
-      competitionQueries.addRoster(id, roster).compile(queries),
-    ]);
+    const created = await this.dao.create(
+      id,
+      input.name,
+      organizerId,
+      new Date().toISOString(),
+      playerIds,
+    );
     if (!created) {
       throw apiError(
         400,
@@ -143,10 +132,7 @@ export class Competitions {
     id: string,
     input: { firstPlayerId: string; secondPlayerId: string; target: number },
   ) {
-    const [[competition], roster] = await this.database.batch([
-      competitionQueries.find(id).compile(queries),
-      competitionQueries.roster(id).compile(queries),
-    ]);
+    const { competition, roster } = await this.dao.findWithRoster(id);
     requireCompetition(competition);
     const firstId = input.firstPlayerId.toLowerCase();
     const secondId = input.secondPlayerId.toLowerCase();
@@ -167,10 +153,7 @@ export class Competitions {
   }
 
   async rematch(organizerId: string, id: string, gameId: string) {
-    const [[competition], [game]] = await this.database.batch([
-      competitionQueries.find(id).compile(queries),
-      competitionQueries.game(id, gameId).compile(queries),
-    ]);
+    const { competition, game } = await this.dao.findWithGame(id, gameId);
     const savedCompetition = requireCompetition(competition);
     if (savedCompetition.ended_at !== null) {
       throw apiError(409, "COMPETITION_ENDED", "The competition has ended.");
@@ -206,24 +189,19 @@ export class Competitions {
     secondId: string,
     target: number,
   ) {
-    const [[game], [version]] = await this.database.batch([
-      competitionQueries
-        .createGame({
-          id: randomUUID(),
-          competitionId,
-          creatorId,
-          firstId,
-          secondId,
-          target,
-          createdAt: new Date().toISOString(),
-        })
-        .compile(queries),
-      competitionQueries.revision(competitionId).compile(queries),
-    ]);
+    const { game, revision } = await this.dao.createGame({
+      id: randomUUID(),
+      competitionId,
+      creatorId,
+      firstId,
+      secondId,
+      target,
+      createdAt: new Date().toISOString(),
+    });
     if (!game) {
       throw apiError(409, "COMPETITION_ENDED", "The competition has ended.");
     }
-    return { body: gameView(game), revision: version?.revision };
+    return { body: gameView(game), revision };
   }
 
   async awardPoint(
@@ -232,10 +210,7 @@ export class Competitions {
     gameId: string,
     input: { playerId: string; actionId: string },
   ) {
-    const [[competition], [game]] = await this.database.batch([
-      competitionQueries.find(id).compile(queries),
-      competitionQueries.game(id, gameId).compile(queries),
-    ]);
+    const { competition, game } = await this.dao.findWithGame(id, gameId);
     const savedCompetition = requireCompetition(competition);
     if (!game) {
       throw apiError(
@@ -258,7 +233,7 @@ export class Competitions {
       );
     }
 
-    const { action, updated, revision } = await recordPoint(this.database, {
+    const { action, updated, revision } = await this.dao.recordPoint({
       competitionId: id,
       gameId,
       organizerId,
@@ -283,17 +258,14 @@ export class Competitions {
   }
 
   async abandon(organizerId: string, id: string, gameId: string) {
-    const [competition] = await this.database.query(
-      competitionQueries.find(id).compile(queries),
-    );
+    const competition = await this.dao.find(id);
     requireOrganizer(requireCompetition(competition), organizerId);
-    const [[abandoned], [current], [version]] = await this.database.batch([
-      competitionQueries
-        .abandonGame(id, gameId, organizerId, new Date().toISOString())
-        .compile(queries),
-      competitionQueries.game(id, gameId).compile(queries),
-      competitionQueries.revision(id).compile(queries),
-    ]);
+    const { abandoned, current, revision } = await this.dao.abandonGame(
+      id,
+      gameId,
+      organizerId,
+      new Date().toISOString(),
+    );
     if (!current) {
       throw apiError(
         404,
@@ -304,7 +276,7 @@ export class Competitions {
     if (abandoned || current.status === "abandoned") {
       return {
         body: gameView(abandoned ?? current),
-        revision: abandoned ? version?.revision : undefined,
+        revision: abandoned ? revision : undefined,
       };
     }
     throw apiError(
@@ -315,11 +287,9 @@ export class Competitions {
   }
 
   async end(organizerId: string, id: string) {
-    const [competition] = await this.database.query(
-      competitionQueries.find(id).compile(queries),
-    );
+    const competition = await this.dao.find(id);
     requireOrganizer(requireCompetition(competition), organizerId);
-    const revision = await closeCompetition(this.database, id, organizerId);
+    const revision = await this.dao.closeCompetition(id, organizerId);
     const { revision: _, ...body } = await this.detail(id);
     return { body, revision };
   }

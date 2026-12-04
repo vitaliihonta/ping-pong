@@ -1,6 +1,7 @@
+import { Inject, Injectable } from "@nestjs/common";
 import { sql } from "kysely";
-import type { Database } from "./infrastructure/database/database.ts";
-import { queries } from "./infrastructure/database/schema.ts";
+import { Database } from "../../infrastructure/database/database.ts";
+import { queries } from "../../infrastructure/database/schema.ts";
 
 type CompetitionRow = {
   id: string;
@@ -46,7 +47,7 @@ const rosterView = sql`
 
 const rosterOrder = sql`ORDER BY p.display_name, p.id`;
 
-export const competitionQueries = {
+const competitionQueries = {
   list: () =>
     sql<CompetitionRow>`${competitionView} ORDER BY s.created_at DESC, s.id`,
   find: (id: string) =>
@@ -163,36 +164,120 @@ const orderedWrites = {
 
 export type { CompetitionRow, RosterRow };
 
-export async function recordPoint(
-  database: Database,
-  point: Parameters<typeof orderedWrites.addPointAction>[0],
-) {
-  const [, , [effect], [action], [updated], [version]] = await database.batch([
-    orderedWrites.addPointAction(point).compile(queries),
-    orderedWrites.applyPoint(point.gameId, point.playerId).compile(queries),
-    orderedWrites.pointChanged().compile(queries),
-    orderedWrites.pointAction(point.gameId, point.actionId).compile(queries),
-    competitionQueries.game(point.competitionId, point.gameId).compile(queries),
-    competitionQueries.revision(point.competitionId).compile(queries),
-  ]);
-  return {
-    action,
-    updated,
-    revision: effect?.changed ? version?.revision : undefined,
-  };
-}
+@Injectable()
+export class CompetitionsDao {
+  constructor(@Inject(Database) private readonly database: Database) {}
 
-export async function closeCompetition(
-  database: Database,
-  id: string,
-  organizerId: string,
-) {
-  const [[closed], , [version]] = await database.batch([
-    orderedWrites
-      .end(id, organizerId, new Date().toISOString())
-      .compile(queries),
-    orderedWrites.abandonGames(id).compile(queries),
-    competitionQueries.revision(id).compile(queries),
-  ]);
-  return closed ? version?.revision : undefined;
+  async find(id: string) {
+    const [competition] = await this.database.query(
+      competitionQueries.find(id).compile(queries),
+    );
+    return competition;
+  }
+
+  async detail(id: string) {
+    const [[competition], roster, games] = await this.database.batch([
+      competitionQueries.find(id).compile(queries),
+      competitionQueries.roster(id).compile(queries),
+      competitionQueries.games(id).compile(queries),
+    ]);
+    return { competition, roster, games };
+  }
+
+  async list() {
+    const [competitions, roster] = await this.database.batch([
+      competitionQueries.list().compile(queries),
+      competitionQueries.listRoster().compile(queries),
+    ]);
+    return { competitions, roster };
+  }
+
+  async create(
+    id: string,
+    name: string,
+    organizerId: string,
+    createdAt: string,
+    playerIds: string[],
+  ) {
+    const roster = JSON.stringify(playerIds);
+    const [[created]] = await this.database.batch([
+      competitionQueries
+        .create(id, name, organizerId, createdAt, roster)
+        .compile(queries),
+      competitionQueries.addRoster(id, roster).compile(queries),
+    ]);
+    return created;
+  }
+
+  async findWithRoster(id: string) {
+    const [[competition], roster] = await this.database.batch([
+      competitionQueries.find(id).compile(queries),
+      competitionQueries.roster(id).compile(queries),
+    ]);
+    return { competition, roster };
+  }
+
+  async findWithGame(id: string, gameId: string) {
+    const [[competition], [game]] = await this.database.batch([
+      competitionQueries.find(id).compile(queries),
+      competitionQueries.game(id, gameId).compile(queries),
+    ]);
+    return { competition, game };
+  }
+
+  async createGame(input: Parameters<typeof competitionQueries.createGame>[0]) {
+    const [[game], [version]] = await this.database.batch([
+      competitionQueries.createGame(input).compile(queries),
+      competitionQueries.revision(input.competitionId).compile(queries),
+    ]);
+    return { game, revision: version?.revision };
+  }
+
+  async abandonGame(
+    id: string,
+    gameId: string,
+    organizerId: string,
+    endedAt: string,
+  ) {
+    const [[abandoned], [current], [version]] = await this.database.batch([
+      competitionQueries
+        .abandonGame(id, gameId, organizerId, endedAt)
+        .compile(queries),
+      competitionQueries.game(id, gameId).compile(queries),
+      competitionQueries.revision(id).compile(queries),
+    ]);
+    return { abandoned, current, revision: version?.revision };
+  }
+
+  async recordPoint(point: Parameters<typeof orderedWrites.addPointAction>[0]) {
+    const [, , [effect], [action], [updated], [version]] =
+      await this.database.batch([
+        orderedWrites.addPointAction(point).compile(queries),
+        orderedWrites.applyPoint(point.gameId, point.playerId).compile(queries),
+        orderedWrites.pointChanged().compile(queries),
+        orderedWrites
+          .pointAction(point.gameId, point.actionId)
+          .compile(queries),
+        competitionQueries
+          .game(point.competitionId, point.gameId)
+          .compile(queries),
+        competitionQueries.revision(point.competitionId).compile(queries),
+      ]);
+    return {
+      action,
+      updated,
+      revision: effect?.changed ? version?.revision : undefined,
+    };
+  }
+
+  async closeCompetition(id: string, organizerId: string) {
+    const [[closed], , [version]] = await this.database.batch([
+      orderedWrites
+        .end(id, organizerId, new Date().toISOString())
+        .compile(queries),
+      orderedWrites.abandonGames(id).compile(queries),
+      competitionQueries.revision(id).compile(queries),
+    ]);
+    return closed ? version?.revision : undefined;
+  }
 }
