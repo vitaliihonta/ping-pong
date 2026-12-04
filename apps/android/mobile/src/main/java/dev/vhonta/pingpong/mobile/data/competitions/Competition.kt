@@ -34,6 +34,8 @@ internal data class CompetitionGame(
     val scores: List<CompetitionScore>,
     val createdAt: String,
     val endedAt: String?,
+    val rematchOfId: String?,
+    val createdRevision: Long?,
 )
 
 internal data class CompetitionGameSetup(val firstPlayerId: String, val secondPlayerId: String, val target: Int)

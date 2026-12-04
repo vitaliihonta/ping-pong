@@ -243,6 +243,23 @@ test("the migration enforces player identity and valid games", async (t) => {
     .prepare("UPDATE competition_games SET first_score = 2 WHERE id = 'game'")
     .run();
   assert.equal(await revision(), 1);
+  const beforeInvitations = await snapshot();
+  await migrate(database, "0007_competition_game_invitations.sql");
+  const afterInvitations = await snapshot();
+  afterInvitations[3] = afterInvitations[3].map(
+    ({ rematch_of_id, created_revision, ...game }) => {
+      assert.equal(rematch_of_id, null);
+      assert.equal(created_revision, null);
+      return game;
+    },
+  );
+  assert.deepEqual(afterInvitations, beforeInvitations);
+  assert.equal(
+    await database
+      .prepare("SELECT count(*) AS total FROM game_invitations")
+      .first("total"),
+    0,
+  );
 });
 
 async function migrate(database, file = "0001_players_and_games.sql") {
@@ -309,6 +326,7 @@ test("NestJS player and competition API persists and authorizes requests through
   await migrate(database, "0005_player_friendships.sql");
 
   await migrate(database, "0006_competition_revision.sql");
+  await migrate(database, "0007_competition_game_invitations.sql");
 
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("../apps/backend/dist/app.module.js");
@@ -470,6 +488,7 @@ test("NestJS player and competition API persists and authorizes requests through
     status: 404,
   });
   await checkCompetitionApi(request, { alex, sam, pat, alexId, samId, patId });
+  await checkInvitationLimit(request, { alex, sam, alexId, samId });
   await checkFriendshipApi(request, { alex, sam, pat, alexId, samId, patId });
   const sharp = (await import("sharp")).default;
   const image = await sharp({
@@ -621,6 +640,30 @@ async function checkFriendshipApi(
   assert.deepEqual(await list(pat), { relationships: [crossed[1]] });
 }
 
+async function checkInvitationLimit(request, { alex, sam, alexId, samId }) {
+  const competition = await request("competitions", {
+    email: alex,
+    data: { name: "Invitation limit", playerIds: [alexId, samId] },
+    status: 201,
+  });
+  for (let count = 0; count <= 20; count++) {
+    await request(`competitions/${competition.id}/games`, {
+      email: alex,
+      data: { firstPlayerId: alexId, secondPlayerId: samId, target: 11 },
+      status: 201,
+    });
+  }
+  const list = (email) => request("game-invitations", { email });
+  const { invitations } = await list(sam);
+  assert.equal(invitations.length, 20);
+  assert.equal(new Set(invitations.map(({ id }) => id)).size, 20);
+  assert.ok(
+    !(await list(alex)).invitations.some(
+      ({ competitionId }) => competitionId === competition.id,
+    ),
+  );
+}
+
 async function checkCompetitionApi(
   request,
   { alex, sam, pat, alexId, samId, patId },
@@ -689,6 +732,15 @@ async function checkCompetitionApi(
       status,
     });
   await createGame(12, 400);
+  const invitations = (email) => request("game-invitations", { email });
+  const acknowledge = (id, email, status = 200) =>
+    request(`game-invitations/${id}/acknowledge`, { email, data: {}, status });
+  await request("game-invitations", { status: 401 });
+  await request("game-invitations", {
+    email: "unregistered@example.com",
+    status: 403,
+  });
+  assert.deepEqual(await invitations(alex), { invitations: [] });
   await createGame(11, 400, patId);
   await createGame(11, 400, alexId);
 
@@ -698,6 +750,36 @@ async function checkCompetitionApi(
     (await request(competitionPath, { email: alex })).revision;
   assert.equal(await savedRevision(), 2);
   assert.equal(game11.creatorId, patId);
+  const alexInvitations = (await invitations(alex)).invitations;
+  const alexInvitation = alexInvitations.find(
+    ({ gameId }) => gameId === game11.id,
+  );
+  const samInvitation = (await invitations(sam)).invitations.find(
+    ({ gameId }) => gameId === game11.id,
+  );
+  assert.deepEqual(alexInvitation, {
+    id: alexInvitation.id,
+    competitionId: competition.id,
+    competitionName: competition.name,
+    gameId: game11.id,
+  });
+  assert.ok(samInvitation);
+  assert.notEqual(samInvitation.id, alexInvitation.id);
+  assert.deepEqual(await invitations(pat), { invitations: [] });
+  await acknowledge(alexInvitation.id, sam, 404);
+  assert.deepEqual((await invitations(alex)).invitations, alexInvitations);
+  await acknowledge(alexInvitation.id, alex);
+  await acknowledge(alexInvitation.id, alex);
+  assert.ok(
+    !(await invitations(alex)).invitations.some(
+      ({ id }) => id === alexInvitation.id,
+    ),
+  );
+  assert.ok(
+    (await invitations(sam)).invitations.some(
+      ({ id }) => id === samInvitation.id,
+    ),
+  );
   assert.equal(game11.status, "in_progress");
   assert.equal(game11.tied, false);
   assert.deepEqual(
@@ -809,6 +891,18 @@ async function checkCompetitionApi(
   });
   assert.notEqual(replay.id, finished21.id);
   assert.equal(replay.competitionId, competition.id);
+  assert.equal(replay.rematchOfId, finished21.id);
+  assert.equal(replay.createdRevision, await savedRevision());
+  assert.ok(
+    !(await invitations(sam)).invitations.some(
+      ({ gameId }) => gameId === replay.id,
+    ),
+  );
+  const rematchSnapshot = await request(competitionPath, { email: sam });
+  assert.deepEqual(
+    rematchSnapshot.games.find(({ id }) => id === replay.id),
+    replay,
+  );
   assert.equal(replay.creatorId, alexId);
   assert.equal(replay.target, 21);
   assert.equal(replay.status, "in_progress");
@@ -818,6 +912,8 @@ async function checkCompetitionApi(
     finished21.players.map(({ id }) => ({ id, score: 0 })),
   );
   const abandoned = await createGame(21);
+  assert.equal(abandoned.rematchOfId, null);
+  assert.equal(abandoned.createdRevision, null);
   const partial = await point(abandoned, samId);
   const single = await createGame(11);
   const abandonPath = `${competitionPath}/games/${single.id}/abandon`;

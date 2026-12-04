@@ -41,6 +41,7 @@ import dev.vhonta.pingpong.mobile.R
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionDetailScreen
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionScoreboard
 import dev.vhonta.pingpong.mobile.ui.competitions.Competitions
+import dev.vhonta.pingpong.mobile.ui.invitations.GameInvitationNotice
 import dev.vhonta.pingpong.mobile.ui.players.Directory
 import dev.vhonta.pingpong.mobile.ui.session.Registration
 import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
@@ -72,6 +73,11 @@ internal fun PingPongScreen(model: PingPongViewModel) {
                     }
                     if (profile != null) PhoneNavigation(model)
                 }
+            }
+        },
+        snackbarHost = {
+            if (profile != null && model.invitations.current != null) {
+                Box(Modifier.padding(16.dp)) { GameInvitationNotice(model.invitations, model.busy) }
             }
         },
     ) { padding ->

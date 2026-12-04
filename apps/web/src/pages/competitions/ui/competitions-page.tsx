@@ -31,18 +31,17 @@ function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
   const others = roster.filter(({ id }) => !friendIds.has(id));
   const selectedIds = selectedPlayers.map((player) => player.id);
   const [first, second] = selectedPlayers;
-  const suggestions = [
-    new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
-      new Date(),
-    ),
-  ];
-  if (first && second) {
-    suggestions.push(
-      selectedPlayers.length === 2
-        ? `${first.displayName} vs ${second.displayName}`
-        : `${first.displayName}, ${second.displayName} +${selectedPlayers.length - 2}`,
-    );
-  }
+  const matchup =
+    first &&
+    second &&
+    (selectedPlayers.length === 2
+      ? `${first.displayName} vs ${second.displayName}`
+      : `${first.displayName}, ${second.displayName} +${selectedPlayers.length - 2}`);
+  const suggestion =
+    matchup &&
+    `${matchup} · ${new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+    }).format(new Date())}`;
   const create = useMutation({
     mutationFn: createCompetition,
     onSuccess: (competition) => {
@@ -94,22 +93,16 @@ function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
               required
             />
           </label>
-          <fieldset
-            aria-label="Suggested competition names"
-            className="flex flex-wrap gap-2"
-          >
-            {suggestions.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                className="min-h-11 max-w-full rounded-md border px-3 text-left text-sm wrap-anywhere hover:bg-secondary"
-                disabled={create.isPending}
-                onClick={() => setName(suggestion)}
-              >
-                {suggestion}
-              </button>
-            ))}
-          </fieldset>
+          {suggestion && (
+            <button
+              type="button"
+              className="min-h-11 max-w-full justify-self-start rounded-md border bg-secondary px-3 py-2 text-left text-sm font-medium wrap-anywhere hover:border-primary focus-visible:outline-2"
+              disabled={create.isPending}
+              onClick={() => setName(suggestion)}
+            >
+              {suggestion}
+            </button>
+          )}
           <fieldset disabled={create.isPending || friendships.isPending}>
             <legend className="mb-1 text-sm font-medium">
               Choose at least two players

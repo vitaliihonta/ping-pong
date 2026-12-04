@@ -122,14 +122,14 @@ private fun CreateCompetitionForm(
         enabled = !busy,
         modifier = Modifier.fillMaxWidth(),
     )
-    val dateSuggestion = LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-    TextButton(onClick = { name = dateSuggestion }, enabled = !busy) { Text(dateSuggestion) }
     if (selectedPlayers.size >= 2) {
+        val date = LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
         val first = selectedPlayers[0].displayName
         val second = selectedPlayers[1].displayName
-        val suggestion = if (selectedPlayers.size == 2) "$first vs $second"
+        val matchup = if (selectedPlayers.size == 2) "$first vs $second"
             else "$first, $second +${selectedPlayers.size - 2}"
-        TextButton(onClick = { name = suggestion }, enabled = !busy) { Text(suggestion) }
+        val suggestion = "$matchup · $date"
+        OutlinedButton(onClick = { name = suggestion }, enabled = !busy) { Text(suggestion) }
     }
     Text("Choose at least two players")
     for ((label, group) in listOf("Suggested friends" to suggested, "Other players" to others)) {

@@ -36,9 +36,7 @@ internal class CompetitionScreenState(
         private set
     private val savedCompetition = CompetitionState()
     val competition get() = savedCompetition.detail
-    private var competitionGameId
-        get() = savedCompetition.selectedGameId
-        set(value) { savedCompetition.selectedGameId = value }
+    private val competitionGameId get() = savedCompetition.selectedGameId
     private var unconfirmedPoints
         get() = savedCompetition.pendingPoints
         set(value) { savedCompetition.pendingPoints = value }
@@ -170,7 +168,7 @@ internal class CompetitionScreenState(
                     if (refreshGeneration != generation || session.credential != activeCredential ||
                         !foreground || !viewingDetail) return@launch
                     if (snapshot.revision >= wantedRevision) {
-                        savedCompetition.applySnapshot(snapshot)
+                        savedCompetition.applySnapshot(snapshot, session.account?.player?.id)
                         competitionRefreshProblem = null
                         if (!snapshot.summary.isOpen) {
                             stopCompetitionWatch()
@@ -255,7 +253,7 @@ internal class CompetitionScreenState(
 
     fun backToCompetition() {
         if (busy) return
-        competitionGameId = null
+        savedCompetition.selectGame(null)
         requests.clearMessage()
         navigate(CompetitionDestination.Detail)
         requestCompetitionRefresh()
@@ -272,15 +270,29 @@ internal class CompetitionScreenState(
             throw error
         }
         refreshAfterWrite(current.summary.id, added)
-        competitionGameId = added.id
+        savedCompetition.selectGame(added.id)
         navigate(CompetitionDestination.Scoreboard)
     }
 
     fun openCompetitionGame(id: String) = requests.run {
         if (competition == null) return@run
-        competitionGameId = id
+        cancelCompetitionRefresh()
+        savedCompetition.selectGame(id)
         navigate(CompetitionDestination.Scoreboard)
         requestCompetitionRefresh()
+    }
+
+    suspend fun openInvitedGame(competitionId: String, gameId: String) {
+        val saved = session.authenticated { repository.competition(it, competitionId) }
+        if (saved.games.none { it.id == gameId }) {
+            throw ApiFailure(404, "COMPETITION_GAME_NOT_FOUND", "This game could not be found.")
+        }
+        stopCompetitionRefresh()
+        savedCompetition.open(saved)
+        savedCompetition.selectGame(gameId, saved.revision)
+        viewingDetail = true
+        navigate(CompetitionDestination.Scoreboard)
+        startCompetitionWatch()
     }
 
     fun awardCompetitionPoint(playerId: String) {
@@ -327,7 +339,7 @@ internal class CompetitionScreenState(
             throw error
         }
         refreshAfterWrite(current.summary.id, created)
-        competitionGameId = created.id
+        savedCompetition.selectGame(created.id)
     }
 
     fun abandonCompetitionGame() = requests.run {

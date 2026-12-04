@@ -16,6 +16,7 @@ import { PlayersPage } from "@/pages/players";
 import { Registration } from "@/pages/registration";
 import { ApiError } from "@/shared/api/request";
 import { Loading, RequestError } from "@/shared/ui/request-state";
+import { GameInvitationBanner } from "./game-invitation-banner";
 import { DesktopNavigation, MobileNavigation } from "./navigation";
 import "./styles.css";
 
@@ -68,6 +69,12 @@ function ProductApp() {
       >
         {registered && <DesktopNavigation />}
         <main className="min-w-0">
+          {registered && me.data?.player && (
+            <GameInvitationBanner
+              key={me.data.player.id}
+              viewerId={me.data.player.id}
+            />
+          )}
           {me.isPending ? (
             <Loading>Loading your profile…</Loading>
           ) : me.isError ? (
