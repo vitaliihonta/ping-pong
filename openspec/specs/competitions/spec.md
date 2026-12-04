@@ -46,16 +46,21 @@ Any registered player SHALL be able to add a game to an open competition by sele
 
 ### Requirement: Start a rematch
 
-Any registered player SHALL be able to start a rematch from a finished game in an open competition. The backend SHALL create a new game in the same competition with the same players and point target, with both scores at zero. The web and Android phone apps SHALL offer a Rematch button on the finished game's scoreboard and open the new scoreboard on success.
+Only the competition organizer SHALL be able to start a rematch from a finished game in an open competition. The backend SHALL create a new game in the same competition with the same players and point target, with both scores at zero. The web and Android phone apps SHALL offer Rematch only to the organizer on eligible scoreboards and open the new scoreboard on success.
 
 #### Scenario: Start a rematch from a finished game
 
-- **WHEN** a registered player selects Rematch from a finished game's scoreboard in an open competition
+- **WHEN** the competition organizer selects Rematch from a finished game in an open competition
 - **THEN** the backend creates a new game with the original players and point target, preserves the finished result, and the client opens the new scoreboard at 0–0
+
+#### Scenario: A different player views or requests a rematch
+
+- **WHEN** another registered player views an eligible scoreboard or sends a rematch request directly
+- **THEN** the app hides Rematch and the backend denies the request without creating a game
 
 #### Scenario: The source game or competition is ineligible
 
-- **WHEN** a caller requests a rematch for a game outside the competition, a game that has no winner, or a game in an ended competition
+- **WHEN** the organizer requests a rematch for a game outside the competition, a game that has no winner, or a game in an ended competition
 - **THEN** the backend rejects the request without creating a game
 
 ### Requirement: Record one point
@@ -197,7 +202,7 @@ The competition organizer SHALL be able to confirm abandonment of an in-progress
 
 ### Requirement: Present scoreboard results consistently
 
-The web and Android phone scoreboard SHALL emphasize player names, scores, and elapsed time and display game status as a text label with a distinct color. The finished scoreboard SHALL dim the runner-up and show a static spark halo around the winning score.
+The web and Android phone scoreboard SHALL emphasize player names, scores, point controls, and elapsed time. The scoreboard SHALL present a running timer in amber and a stopped timer in red, with accessible timer state and visible terminal result labels. The active screen SHALL omit the visible Scoreboard heading and standalone Live label and emphasize Abandon game for the organizer. The finished scoreboard SHALL dim the runner-up and show a static spark halo around the winning score.
 
 #### Scenario: Game is won while the scoreboard is open
 
@@ -209,3 +214,113 @@ The web and Android phone scoreboard SHALL emphasize player names, scores, and e
 
 - **WHEN** a player opens a finished or abandoned game
 - **THEN** a finished game shows its static winner treatment and an abandoned game shows no winner treatment
+
+#### Scenario: Organizer views a running game
+
+- **WHEN** the organizer opens a game in progress
+- **THEN** the timer is amber, the scoreboard emphasizes players and scores, and the prominent Abandon game action still requires confirmation
+
+### Requirement: Guide competition creation
+
+The web and Android phone competition creation forms SHALL preselect the organizer while allowing them to be deselected. The form SHALL offer a local-date name suggestion and a roster-based suggestion when at least two competitors are selected. Applying either suggestion SHALL fill an editable name field.
+
+#### Scenario: Organize a competition without playing
+
+- **WHEN** a signed-in player opens the form, deselects themselves, selects two other eligible players, and submits a valid name
+- **THEN** the competition opens with those players in the roster and retains the signed-in player as organizer
+
+#### Scenario: Select a name suggestion
+
+- **WHEN** the organizer applies a date or roster suggestion and edits it
+- **THEN** the form uses the edited name when submitted
+
+#### Scenario: Return from the newly created competition
+
+- **WHEN** creation succeeds on either client
+- **THEN** the client opens the saved competition and provides a compact Back to competitions control with an accessible label
+
+### Requirement: Suggest accepted friends for a new roster
+
+The web and Android phone creation forms SHALL present registered accepted friends of the organizer as checked suggestions when relationship data is available. The forms SHALL allow each suggestion to be deselected and every registered player to be selected manually. Only checked players SHALL be submitted as roster members.
+
+#### Scenario: An organizer has accepted and pending relationships
+
+- **WHEN** an organizer opens the creation form with an accepted friend and a pending request
+- **THEN** the accepted friend is checked in the suggestions while the pending player remains available for manual selection
+
+#### Scenario: Organizer removes a suggested friend
+
+- **WHEN** the organizer unchecks a suggested friend and creates the competition with an otherwise valid roster
+- **THEN** the submitted roster omits that friend
+
+#### Scenario: Relationship data is unavailable
+
+- **WHEN** the organizer opens a form that cannot retrieve relationships
+- **THEN** the registered player list remains usable to create a competition manually
+
+### Requirement: Set up a game from the competition roster
+
+The web and Android phone apps SHALL place Add a game above the roster in open competitions. With exactly two roster members the apps SHALL show the pairing and allow starting a game after choosing a point target. With more than two roster members the apps SHALL require choosing two distinct players.
+
+#### Scenario: Start a game with exactly two roster members
+
+- **WHEN** a registered player opens an open competition with exactly two roster members
+- **THEN** the app shows that pair above the roster and starts its game without asking the caller to choose either player
+
+#### Scenario: Start a game with more than two roster members
+
+- **WHEN** a registered player opens an open competition with more than two members
+- **THEN** the app shows both player pickers above the roster and requires a distinct eligible pair before starting a game
+
+### Requirement: Remind players to switch hands
+
+The web and Android phone game screens SHALL display Switch hands in an in-progress game at every positive multiple of two combined saved points with an 11-point target and every positive multiple of five combined saved points with a 21-point target. The reminder SHALL clear outside those scores and when the game stops.
+
+#### Scenario: Reach a reminder boundary
+
+- **WHEN** an in-progress game to 11 reaches 1–1 or an in-progress game to 21 reaches 3–2
+- **THEN** the game screen displays Switch hands
+
+#### Scenario: Score outside a reminder boundary
+
+- **WHEN** an in-progress game to 11 goes from 1–1 to 2–1
+- **THEN** the reminder clears
+
+### Requirement: Receive live updates while viewing a competition
+
+The web and Android phone apps SHALL refresh saved competition and game state automatically while a registered player views an open competition or its scoreboard in the foreground. Covered changes SHALL include starting a game or rematch, scoring, finishing or abandoning a game, and ending the competition. The apps SHALL preserve the viewer's selected scoreboard and apply only authorized, saved state.
+
+#### Scenario: Another device saves a point or terminal result
+
+- **WHEN** an organizer awards a point, finishes or abandons a game, or ends the competition while another signed-in device is viewing it
+- **THEN** the observing web or Android phone view shows the saved score and outcome without requiring a manual refresh
+
+#### Scenario: Another device creates a game or rematch
+
+- **WHEN** a new game or rematch is saved and another signed-in player is viewing the competition detail
+- **THEN** the new game appears in the list and the saved results remain visible
+- **AND** a viewer on another game's scoreboard stays on that scoreboard
+
+#### Scenario: Access is denied
+
+- **WHEN** an anonymous, unregistered, or no longer authorized caller tries to establish or renew a live connection
+- **THEN** the service rejects the connection and reveals no competition events
+
+### Requirement: Reconcile competition state after missed updates
+
+The web and Android phone apps SHALL reconcile the selected competition with the saved snapshot on connect, reconnect and foreground resume. They SHALL continue foreground refresh when live notifications are unavailable and preserve the last confirmed state while reconnecting. Older, duplicate, or unrelated notifications SHALL never roll back an accepted score or change the viewing target.
+
+#### Scenario: A notification is unavailable or missed
+
+- **WHEN** a game changes while a client is disconnected, backgrounded, or misses a notification while connected
+- **THEN** on resume or foreground reconciliation the client shows the latest saved state without replaying point mutations
+
+#### Scenario: Duplicate or unordered notifications arrive
+
+- **WHEN** a client receives repeated notifications or an older notification after observing a newer saved state
+- **THEN** the client preserves or advances its saved state without changing the saved score or showing a second result transition
+
+#### Scenario: A saved mutation cannot notify observers immediately
+
+- **WHEN** notification delivery fails after the database accepts a valid mutation
+- **THEN** the mutation still succeeds for its caller and observers catch up through the existing read path
