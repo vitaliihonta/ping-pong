@@ -2,6 +2,8 @@
 
 Use the repository root for npm, Wrangler, and emulator commands. Use `apps/android` for direct Gradle commands.
 
+See [Manual TODOs](./MANUAL_TODOS.md) for action items that the author left that might worth be addressed on the next session.
+
 ## Project map
 
 - For NestJS endpoints, authorization, scoring, or D1 queries, read the [backend development guide](apps/backend/AGENTS.md).
