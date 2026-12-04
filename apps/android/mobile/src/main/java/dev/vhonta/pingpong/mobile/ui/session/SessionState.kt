@@ -13,6 +13,8 @@ import dev.vhonta.pingpong.mobile.data.session.ManagedOAuth
 import dev.vhonta.pingpong.mobile.data.session.SessionRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal class SessionState(
@@ -22,6 +24,8 @@ internal class SessionState(
     var credential: Credential? = null
         private set
     private var generation = 0
+    val version get() = generation
+    private val renewal = Mutex()
 
     var pending: ManagedOAuth.Pending? = null
     var browserUrl by mutableStateOf<Uri?>(null)
@@ -33,7 +37,7 @@ internal class SessionState(
 
     suspend fun loadProfile() {
         credential = credential ?: repository.loadCredential()
-        if (credential != null) account = authenticated(players::me)
+        readProfile()
     }
 
     suspend fun startSignIn() {
@@ -67,14 +71,28 @@ internal class SessionState(
     suspend fun finishSignIn(callback: Callback.Exchange) {
         credential = repository.finishSignIn(callback.code, callback.attempt)
         generation++
-        account = authenticated(players::me)
+        readProfile()
     }
 
     suspend fun register(name: String): Boolean {
         val email = account?.email ?: return false
-        account = authenticated { players.register(it, email, name.trim()) }
+        val saved = credential
+        if (saved?.registration == true) {
+            credential = repository.register(saved, name.trim())
+            generation++
+            readProfile()
+        } else {
+            account = authenticated { players.register(it, email, name.trim()) }
+        }
         return true
     }
+
+    private suspend fun readProfile() {
+        val saved = credential ?: return
+        account = if (saved.registration) repository.registration(saved) else authenticated(players::me)
+    }
+
+    suspend fun signOut() = renewal.withLock { repository.signOut() }
 
     fun updateProfile(player: Player) {
         account = account?.copy(player = player)
@@ -92,21 +110,38 @@ internal class SessionState(
     }
 
     suspend fun clearStoredCredential() = withContext(NonCancellable) {
-        repository.clearCredential()
+        renewal.withLock { repository.clearCredential() }
     }
 
     suspend fun <T> authenticated(operation: suspend (String) -> T): T {
-        val saved = credential
-        if (saved == null || saved.isExpired()) {
-            throw ApiFailure(401, null, "Sign in again to continue.")
-        }
         val started = generation
+        val saved = credential ?: throw signInRequired()
+        if (saved.registration) throw signInRequired()
+        val usable = if (saved.isExpired()) renew(saved, started) else saved
         try {
-            return operation(saved.token)
+            return try {
+                operation(usable.token)
+            } catch (error: ApiFailure) {
+                if (error.code != "APPLICATION_SESSION_REQUIRED" || usable.refresh == null) throw error
+                operation(renew(usable, started).token)
+            }
         } finally {
-            if (generation != started || credential != saved) {
+            if (generation != started) {
                 throw CancellationException("The account session changed")
             }
         }
     }
+
+    private suspend fun renew(previous: Credential, started: Int): Credential = renewal.withLock {
+        if (generation != started) throw CancellationException("The account session changed")
+        val current = credential ?: throw signInRequired()
+        if (current != previous && !current.isExpired()) return@withLock current
+        if (current.refresh == null) throw signInRequired()
+        val renewed = repository.renew(current)
+        if (generation != started) throw CancellationException("The account session changed")
+        credential = renewed
+        renewed
+    }
+
+    private fun signInRequired() = ApiFailure(401, null, "Sign in again to continue.")
 }

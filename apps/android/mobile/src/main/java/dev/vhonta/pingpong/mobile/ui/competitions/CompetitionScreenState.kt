@@ -147,7 +147,8 @@ internal class CompetitionScreenState(
 
     private fun requestCompetitionRefresh(revision: Long? = null, reportError: Boolean = false) {
         val id = competition?.summary?.id ?: return
-        val activeCredential = session.credential ?: return
+        if (session.credential == null) return
+        val sessionVersion = session.version
         if (!foreground || !viewingDetail) return
         if (revision != null) {
             if (revision <= maxOf(competition?.revision ?: -1, wantedRevision)) return
@@ -165,7 +166,7 @@ internal class CompetitionScreenState(
                 do {
                     refreshAgain = false
                     val snapshot = session.authenticated { repository.competition(it, id) }
-                    if (refreshGeneration != generation || session.credential != activeCredential ||
+                    if (refreshGeneration != generation || session.version != sessionVersion ||
                         !foreground || !viewingDetail) return@launch
                     if (snapshot.revision >= wantedRevision) {
                         savedCompetition.applySnapshot(snapshot, session.account?.player?.id)
@@ -182,7 +183,7 @@ internal class CompetitionScreenState(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (refreshGeneration == generation && session.credential == activeCredential &&
+                if (refreshGeneration == generation && session.version == sessionVersion &&
                     competition?.summary?.id == id && viewingDetail) {
                     if (error is ApiFailure && (error.requiresSignIn || error.code == "REGISTRATION_REQUIRED")) {
                         requests.handleError(error, "Could not refresh the competition.")
@@ -197,7 +198,8 @@ internal class CompetitionScreenState(
     }
 
     private suspend fun watchCompetition(id: String, subscription: Any) = coroutineScope {
-        val activeCredential = session.credential ?: return@coroutineScope
+        if (session.credential == null) return@coroutineScope
+        val sessionVersion = session.version
         requestCompetitionRefresh()
         val polling = launch {
             while (activeSubscription === subscription) {
@@ -209,21 +211,19 @@ internal class CompetitionScreenState(
         try {
             while (activeSubscription === subscription && foreground && viewingDetail &&
                 competition?.summary?.id == id && competition?.summary?.isOpen == true &&
-                session.credential == activeCredential) {
-                if (activeCredential.isExpired()) {
-                    requests.handleError(ApiFailure(401, null, "Sign in again to continue."), "")
-                    break
-                }
+                session.version == sessionVersion) {
                 try {
-                    repository.events(activeCredential.token, id).collect { event ->
-                        if (activeSubscription !== subscription) return@collect
-                        when (event) {
-                            CompetitionEvent.Ready -> {
-                                liveConnected = true
-                                retryMs = 1_000
-                                requestCompetitionRefresh()
+                    session.authenticated { token ->
+                        repository.events(token, id).collect { event ->
+                            if (activeSubscription !== subscription) return@collect
+                            when (event) {
+                                CompetitionEvent.Ready -> {
+                                    liveConnected = true
+                                    retryMs = 1_000
+                                    requestCompetitionRefresh()
+                                }
+                                is CompetitionEvent.Changed -> requestCompetitionRefresh(event.revision)
                             }
-                            is CompetitionEvent.Changed -> requestCompetitionRefresh(event.revision)
                         }
                     }
                 } catch (cancelled: CancellationException) {

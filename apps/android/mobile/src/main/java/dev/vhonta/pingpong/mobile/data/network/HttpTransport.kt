@@ -1,11 +1,13 @@
 package dev.vhonta.pingpong.mobile.data.network
 
+import dev.vhonta.pingpong.mobile.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-internal const val apiOrigin = "https://ping-pong.vhonta.workers.dev"
+internal val applicationSessions = BuildConfig.APPLICATION_SESSION_ORIGIN.isNotEmpty()
+internal val apiOrigin = BuildConfig.APPLICATION_SESSION_ORIGIN.ifEmpty { "https://ping-pong.vhonta.workers.dev" }
 
 internal class ApiFailure(
     val status: Int,
