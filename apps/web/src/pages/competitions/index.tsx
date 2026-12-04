@@ -8,24 +8,47 @@ import {
   createCompetition,
 } from "@/entities/competition/api";
 import { playersQuery } from "@/entities/player/api";
+import { friendshipsQuery } from "@/entities/player/friendships";
 import { Loading, RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
 
-function CreateCompetitionForm() {
+function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
   const players = useQuery(playersQuery);
+  const friendships = useQuery(friendshipsQuery(organizerId));
   const [name, setName] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
+  const [choices, setChoices] = useState(new Map<string, boolean>());
   const client = useQueryClient();
   const navigate = useNavigate();
   const roster = players.data?.players ?? [];
-  const selectedIds = roster
-    .filter((player) => selected.includes(player.id))
-    .map((player) => player.id);
+  const friendIds = new Set(
+    friendships.data?.relationships
+      .filter(({ status }) => status === "friends")
+      .map(({ playerId }) => playerId),
+  );
+  const isSelected = (id: string) =>
+    choices.get(id) ?? (id === organizerId || friendIds.has(id));
+  const selectedPlayers = roster.filter(({ id }) => isSelected(id));
+  const suggested = roster.filter(({ id }) => friendIds.has(id));
+  const others = roster.filter(({ id }) => !friendIds.has(id));
+  const selectedIds = selectedPlayers.map((player) => player.id);
+  const [first, second] = selectedPlayers;
+  const suggestions = [
+    new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+      new Date(),
+    ),
+  ];
+  if (first && second) {
+    suggestions.push(
+      selectedPlayers.length === 2
+        ? `${first.displayName} vs ${second.displayName}`
+        : `${first.displayName}, ${second.displayName} +${selectedPlayers.length - 2}`,
+    );
+  }
   const create = useMutation({
     mutationFn: createCompetition,
     onSuccess: (competition) => {
       client.setQueryData(
-        competitionQuery(competition.id).queryKey,
+        competitionQuery(competition.id, organizerId).queryKey,
         competition,
       );
       void client.invalidateQueries({ queryKey: competitionsQuery.queryKey });
@@ -36,7 +59,12 @@ function CreateCompetitionForm() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedName = name.trim();
-    if (trimmedName && selectedIds.length >= 2 && !create.isPending) {
+    if (
+      trimmedName &&
+      selectedIds.length >= 2 &&
+      !create.isPending &&
+      !friendships.isPending
+    ) {
       create.mutate({ name: trimmedName, playerIds: selectedIds });
     }
   }
@@ -67,39 +95,80 @@ function CreateCompetitionForm() {
               required
             />
           </label>
-          <fieldset disabled={create.isPending}>
+          <fieldset
+            aria-label="Suggested competition names"
+            className="flex flex-wrap gap-2"
+          >
+            {suggestions.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                className="min-h-11 max-w-full rounded-md border px-3 text-left text-sm wrap-anywhere hover:bg-secondary"
+                disabled={create.isPending}
+                onClick={() => setName(suggestion)}
+              >
+                {suggestion}
+              </button>
+            ))}
+          </fieldset>
+          <fieldset disabled={create.isPending || friendships.isPending}>
             <legend className="mb-1 text-sm font-medium">
               Choose at least two players
             </legend>
-            <div className="grid gap-1 sm:grid-cols-2">
-              {roster.map((player) => (
-                <label
-                  key={player.id}
-                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 wrap-anywhere"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(player.id)}
-                    onChange={(event) => {
-                      const checked = event.target.checked;
-                      setSelected((ids) =>
-                        checked
-                          ? [...ids, player.id]
-                          : ids.filter((id) => id !== player.id),
-                      );
-                    }}
-                  />
-                  {player.displayName}
-                </label>
-              ))}
-            </div>
+            {friendships.isPending && (
+              <Loading>Loading roster suggestions…</Loading>
+            )}
+            {friendships.isError && (
+              <p className="mb-2 text-sm text-muted-foreground">
+                Friend suggestions are unavailable. Choose players below.
+              </p>
+            )}
+            {[
+              { label: "Suggested friends", players: suggested },
+              { label: "Other players", players: others },
+            ].map(
+              (group) =>
+                group.players.length > 0 && (
+                  <fieldset
+                    key={group.label}
+                    className="mt-2 grid gap-1 sm:grid-cols-2"
+                  >
+                    {suggested.length > 0 && (
+                      <legend className="mb-1 text-sm font-medium">
+                        {group.label}
+                      </legend>
+                    )}
+                    {group.players.map((player) => (
+                      <label
+                        key={player.id}
+                        className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 wrap-anywhere"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected(player.id)}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            setChoices((current) =>
+                              new Map(current).set(player.id, checked),
+                            );
+                          }}
+                        />
+                        {player.displayName}
+                      </label>
+                    ))}
+                  </fieldset>
+                ),
+            )}
           </fieldset>
           {create.error && <RequestError error={create.error} />}
           <button
             type="submit"
             className="action sm:justify-self-start"
             disabled={
-              !name.trim() || selectedIds.length < 2 || create.isPending
+              !name.trim() ||
+              selectedIds.length < 2 ||
+              create.isPending ||
+              friendships.isPending
             }
           >
             {create.isPending ? "Creating…" : "Create competition"}
@@ -110,12 +179,12 @@ function CreateCompetitionForm() {
   );
 }
 
-export function CompetitionsPage() {
+export function CompetitionsPage({ organizerId }: { organizerId: string }) {
   const competitions = useQuery(competitionsQuery);
   return (
     <section className="space-y-4">
       <h1 className="text-2xl font-semibold">Competitions</h1>
-      <CreateCompetitionForm />
+      <CreateCompetitionForm key={organizerId} organizerId={organizerId} />
       {competitions.isPending ? (
         <Loading>Loading competitions…</Loading>
       ) : competitions.isError ? (

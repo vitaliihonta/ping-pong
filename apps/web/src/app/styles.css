@@ -164,6 +164,7 @@
 }
 
 .uchiha-avatar {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -177,9 +178,12 @@
   font-weight: 750;
 }
 .uchiha-avatar img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center;
 }
 .uchiha-status {
   display: inline-block;
@@ -218,6 +222,10 @@
   line-height: 1.2;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
+}
+.uchiha-clock[data-running="true"] {
+  background: var(--uchiha-live);
+  color: var(--uchiha-live-text);
 }
 .uchiha-score-panel {
   display: flex;

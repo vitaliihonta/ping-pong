@@ -8,12 +8,15 @@ import {
   type CompetitionGame,
   competitionGameHref,
   competitionHref,
-  competitionQuery,
   createRematch,
   displayName,
   gameResult,
   type PointAction,
 } from "@/entities/competition/api";
+import {
+  applyCompetitionWrite,
+  scheduleCompetitionRefresh,
+} from "@/entities/competition/refresh";
 import { Avatar } from "@/entities/player/avatar";
 import { ApiError } from "@/shared/api/request";
 import { RequestError } from "@/shared/ui/request-state";
@@ -40,7 +43,14 @@ function GameClock({ game }: { game: CompetitionGame }) {
   const minutes = String(Math.floor(elapsed / 60)).padStart(2, "0");
   const seconds = String(elapsed % 60).padStart(2, "0");
   return (
-    <span className="uchiha-clock" role="timer" aria-label="Elapsed game time">
+    <span
+      className="uchiha-clock"
+      data-running={running}
+      role="timer"
+      aria-label={
+        running ? "Elapsed game time, running" : "Elapsed game time, stopped"
+      }
+    >
       {minutes}:{seconds}
     </span>
   );
@@ -70,56 +80,46 @@ function Scoreboard({
     game.status === "in_progress",
   );
   const navigate = useNavigate();
-  const queryKey = competitionQuery(competition.id).queryKey;
+  const refresh = () =>
+    scheduleCompetitionRefresh(client, competition.id, playerId);
+  const refreshSaved = (saved: CompetitionGame) =>
+    applyCompetitionWrite(client, competition.id, playerId, saved);
   useEffect(() => {
     if (game.status === "in_progress") setObservedLive(true);
   }, [game.status]);
-  async function saveGame(saved: CompetitionGame) {
-    await client.cancelQueries({ queryKey });
-    client.setQueryData<Competition>(
-      queryKey,
-      (current) =>
-        current && {
-          ...current,
-          games: current.games.map((item) =>
-            item.id === saved.id ? saved : item,
-          ),
-        },
-    );
-    return client.invalidateQueries({ queryKey });
-  }
   const abandon = useMutation({
     mutationFn: () => abandonGame(competition.id, game.id),
     onSuccess: (saved) => {
       confirmAbandon.current?.close();
-      return saveGame(saved);
+      return refreshSaved(saved);
     },
-    onError: () => client.invalidateQueries({ queryKey }),
+    onError: refresh,
   });
   const point = useMutation({
     mutationFn: (action: PointAction) =>
       awardPoint(competition.id, game.id, action),
-    onSuccess: saveGame,
-    onError: () => client.invalidateQueries({ queryKey }),
+    onSuccess: refreshSaved,
+    onError: refresh,
   });
 
   const rematch = useMutation({
     mutationFn: () => createRematch(competition.id, game.id),
-    onSuccess: async (created) => {
-      await client.cancelQueries({ queryKey });
-      client.setQueryData<Competition>(queryKey, (current) =>
-        current && !current.games.some((item) => item.id === created.id)
-          ? { ...current, games: [...current.games, created] }
-          : current,
-      );
-      void client.invalidateQueries({ queryKey });
-    },
-    onError: () => client.invalidateQueries({ queryKey }),
+    onSuccess: refreshSaved,
+    onError: refresh,
   });
 
   const organize = playerId === competition.organizer.id;
   const canScore =
     organize && competition.status === "open" && game.status === "in_progress";
+  const totalPoints = game.players.reduce(
+    (total, player) => total + player.score,
+    0,
+  );
+  const reminderInterval = game.target === 11 ? 2 : 5;
+  const switchHands =
+    game.status === "in_progress" &&
+    totalPoints > 0 &&
+    totalPoints % reminderInterval === 0;
   const retryAction =
     point.error &&
     (!(point.error instanceof ApiError) ||
@@ -135,7 +135,7 @@ function Scoreboard({
         <p className="text-lg font-semibold">
           First to {game.target} · Win by 2
         </p>
-        <StatusBadge status={game.status} />
+        {game.status !== "in_progress" && <StatusBadge status={game.status} />}
         <GameClock game={game} />
       </div>
       <div className="grid grid-cols-2 gap-3 sm:gap-6">
@@ -198,7 +198,7 @@ function Scoreboard({
           );
         })}
       </div>
-      <p role="status" className="wrap-anywhere font-semibold">
+      <div role="status" className="wrap-anywhere font-semibold">
         <span className={game.tied ? undefined : "sr-only"}>
           {gameResult(competition, game)}
         </span>
@@ -210,7 +210,12 @@ function Scoreboard({
             Saving point…
           </span>
         )}
-      </p>
+        {switchHands && (
+          <p className="rounded-md bg-[var(--uchiha-live)] px-3 py-2 text-center text-[var(--uchiha-live-text)]">
+            Switch hands
+          </p>
+        )}
+      </div>
       {point.error && (
         <RequestError
           error={point.error}
@@ -221,7 +226,7 @@ function Scoreboard({
         <div className="flex justify-center">
           <button
             type="button"
-            className="min-h-11 rounded-md border px-4"
+            className="action"
             disabled={point.isPending || abandon.isPending}
             onClick={() => confirmAbandon.current?.showModal()}
           >
@@ -264,23 +269,25 @@ function Scoreboard({
         </div>
       </dialog>
       {rematch.error && <RequestError error={rematch.error} />}
-      {competition.status === "open" && game.status === "finished" && (
-        <button
-          type="button"
-          className="action mx-auto flex"
-          disabled={rematch.isPending}
-          onClick={() => {
-            if (!rematch.isPending) {
-              rematch.mutate(undefined, {
-                onSuccess: (created) =>
-                  navigate(competitionGameHref(competition.id, created.id)),
-              });
-            }
-          }}
-        >
-          {rematch.isPending ? "Starting rematch…" : "Rematch"}
-        </button>
-      )}
+      {organize &&
+        competition.status === "open" &&
+        game.status === "finished" && (
+          <button
+            type="button"
+            className="action mx-auto flex"
+            disabled={rematch.isPending}
+            onClick={() => {
+              if (!rematch.isPending) {
+                rematch.mutate(undefined, {
+                  onSuccess: (created) =>
+                    navigate(competitionGameHref(competition.id, created.id)),
+                });
+              }
+            }}
+          >
+            {rematch.isPending ? "Starting rematch…" : "Rematch"}
+          </button>
+        )}
     </section>
   );
 }
@@ -289,6 +296,7 @@ export function CompetitionScoreboard({ playerId }: { playerId: string }) {
   const { id = "", gameId } = useParams();
   return (
     <CompetitionView
+      viewerId={playerId}
       backTo={competitionHref(id)}
       backLabel="Back to competition"
     >
@@ -296,7 +304,6 @@ export function CompetitionScoreboard({ playerId }: { playerId: string }) {
         const game = competition.games.find((item) => item.id === gameId);
         return (
           <>
-            <h1 className="text-2xl font-semibold">Scoreboard</h1>
             {game ? (
               <Scoreboard
                 key={game.id}

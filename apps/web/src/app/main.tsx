@@ -14,6 +14,7 @@ import { PlayersPage } from "@/pages/players";
 import { Registration } from "@/pages/registration";
 import { ApiError } from "@/shared/api/request";
 import { Loading, RequestError } from "@/shared/ui/request-state";
+import { DesktopNavigation, MobileNavigation } from "./navigation";
 import "./styles.css";
 
 const DesignPrototype = import.meta.env.DEV
@@ -36,9 +37,12 @@ function App() {
 
 function ProductApp() {
   const me = useQuery(currentPlayerQuery);
+  const registered = Boolean(me.data?.player) && !me.isError;
 
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-10 sm:px-8">
+    <div
+      className={`mx-auto px-4 pb-10 sm:px-8 ${registered ? "max-w-6xl" : "max-w-3xl"}`}
+    >
       <header className="uchiha-header mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-b-xl px-4 py-3">
         <NavLink
           to="/competitions"
@@ -51,43 +55,49 @@ function ProductApp() {
           />
           Ping Pong
         </NavLink>
-        {me.data?.player && !me.isError && (
-          <nav aria-label="Main" className="flex flex-wrap gap-1 sm:gap-2">
-            <NavLink to="/competitions" className="nav-link">
-              Competitions
-            </NavLink>
-            <NavLink to="/players" className="nav-link">
-              Players
-            </NavLink>
-          </nav>
-        )}
+        {registered && <MobileNavigation />}
       </header>
-      <main>
-        {me.isPending ? (
-          <Loading>Loading your profile…</Loading>
-        ) : me.isError ? (
-          <RequestError error={me.error} retry={() => void me.refetch()} />
-        ) : !me.data.player ? (
-          <Registration key={me.data.email} email={me.data.email} />
-        ) : (
-          <Routes>
-            <Route path="/competitions" element={<CompetitionsPage />} />
-            <Route
-              path="/competitions/:id"
-              element={<CompetitionDetail playerId={me.data.player.id} />}
-            />
-            <Route
-              path="/competitions/:id/games/:gameId"
-              element={<CompetitionScoreboard playerId={me.data.player.id} />}
-            />
-            <Route
-              path="/players"
-              element={<PlayersPage profile={me.data.player} />}
-            />
-            <Route path="*" element={<Navigate to="/competitions" replace />} />
-          </Routes>
-        )}
-      </main>
+      <div
+        className={
+          registered
+            ? "lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-6"
+            : undefined
+        }
+      >
+        {registered && <DesktopNavigation />}
+        <main className="min-w-0">
+          {me.isPending ? (
+            <Loading>Loading your profile…</Loading>
+          ) : me.isError ? (
+            <RequestError error={me.error} retry={() => void me.refetch()} />
+          ) : !me.data.player ? (
+            <Registration key={me.data.email} email={me.data.email} />
+          ) : (
+            <Routes>
+              <Route
+                path="/competitions"
+                element={<CompetitionsPage organizerId={me.data.player.id} />}
+              />
+              <Route
+                path="/competitions/:id"
+                element={<CompetitionDetail playerId={me.data.player.id} />}
+              />
+              <Route
+                path="/competitions/:id/games/:gameId"
+                element={<CompetitionScoreboard playerId={me.data.player.id} />}
+              />
+              <Route
+                path="/players"
+                element={<PlayersPage profile={me.data.player} />}
+              />
+              <Route
+                path="*"
+                element={<Navigate to="/competitions" replace />}
+              />
+            </Routes>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

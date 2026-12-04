@@ -3,26 +3,41 @@ import { type FormEvent, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   type Competition,
+  type CompetitionGame,
   competitionGameHref,
-  competitionQuery,
   competitionsQuery,
   createCompetitionGame,
   displayName,
   endCompetition,
   gameResult,
 } from "@/entities/competition/api";
+import {
+  applyCompetitionWrite,
+  scheduleCompetitionRefresh,
+} from "@/entities/competition/refresh";
 import { Avatar } from "@/entities/player/avatar";
 import { RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { CompetitionView } from "./view";
 
-function AddGameForm({ competition }: { competition: Competition }) {
+function AddGameForm({
+  competition,
+  playerId,
+}: {
+  competition: Competition;
+  playerId: string;
+}) {
   const navigate = useNavigate();
-  const [firstPlayerId, setFirstPlayer] = useState("");
-  const [secondPlayerId, setSecondPlayer] = useState("");
+  const [selectedFirstId, setFirstPlayer] = useState("");
+  const [selectedSecondId, setSecondPlayer] = useState("");
+  const [first, second] = competition.roster;
+  const fixedPair = competition.roster.length === 2 && first && second;
+  const firstPlayerId = fixedPair ? first.id : selectedFirstId;
+  const secondPlayerId = fixedPair ? second.id : selectedSecondId;
   const [target, setTarget] = useState<11 | 21>(11);
   const client = useQueryClient();
-  const queryKey = competitionQuery(competition.id).queryKey;
+  const refresh = (saved: Competition | CompetitionGame) =>
+    applyCompetitionWrite(client, competition.id, playerId, saved);
   const add = useMutation({
     mutationFn: () =>
       createCompetitionGame(competition.id, {
@@ -30,23 +45,8 @@ function AddGameForm({ competition }: { competition: Competition }) {
         secondPlayerId,
         target,
       }),
-    onSuccess: async (created) => {
-      await client.cancelQueries({ queryKey });
-      client.setQueryData<Competition>(
-        queryKey,
-        (current) =>
-          current && {
-            ...current,
-            games: [
-              ...current.games.filter((game) => game.id !== created.id),
-              created,
-            ],
-          },
-      );
-      navigate(competitionGameHref(competition.id, created.id));
-      void client.invalidateQueries({ queryKey });
-    },
-    onError: () => client.invalidateQueries({ queryKey }),
+    onSuccess: refresh,
+    onError: () => scheduleCompetitionRefresh(client, competition.id, playerId),
   });
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -57,7 +57,10 @@ function AddGameForm({ competition }: { competition: Competition }) {
       firstPlayerId !== secondPlayerId &&
       !add.isPending
     ) {
-      add.mutate();
+      add.mutate(undefined, {
+        onSuccess: (created) =>
+          navigate(competitionGameHref(competition.id, created.id)),
+      });
     }
   }
 
@@ -65,44 +68,54 @@ function AddGameForm({ competition }: { competition: Competition }) {
     <form className="panel space-y-3" onSubmit={submit}>
       <h2 className="text-lg font-semibold">Add a game</h2>
       <fieldset className="grid gap-3 sm:grid-cols-3" disabled={add.isPending}>
-        <label className="field">
-          First player
-          <select
-            required
-            value={firstPlayerId}
-            onChange={(event) => setFirstPlayer(event.target.value)}
-          >
-            <option value="">Choose a player</option>
-            {competition.roster.map((player) => (
-              <option
-                key={player.id}
-                value={player.id}
-                disabled={player.id === secondPlayerId}
+        {fixedPair ? (
+          <p className="self-end wrap-anywhere sm:col-span-2">
+            {competition.roster
+              .map((player) => player.displayName)
+              .join(" vs ")}
+          </p>
+        ) : (
+          <>
+            <label className="field">
+              First player
+              <select
+                required
+                value={firstPlayerId}
+                onChange={(event) => setFirstPlayer(event.target.value)}
               >
-                {player.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          Second player
-          <select
-            required
-            value={secondPlayerId}
-            onChange={(event) => setSecondPlayer(event.target.value)}
-          >
-            <option value="">Choose a player</option>
-            {competition.roster.map((player) => (
-              <option
-                key={player.id}
-                value={player.id}
-                disabled={player.id === firstPlayerId}
+                <option value="">Choose a player</option>
+                {competition.roster.map((player) => (
+                  <option
+                    key={player.id}
+                    value={player.id}
+                    disabled={player.id === secondPlayerId}
+                  >
+                    {player.displayName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Second player
+              <select
+                required
+                value={secondPlayerId}
+                onChange={(event) => setSecondPlayer(event.target.value)}
               >
-                {player.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
+                <option value="">Choose a player</option>
+                {competition.roster.map((player) => (
+                  <option
+                    key={player.id}
+                    value={player.id}
+                    disabled={player.id === firstPlayerId}
+                  >
+                    {player.displayName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
         <label className="field">
           Play to
           <select
@@ -128,10 +141,17 @@ function AddGameForm({ competition }: { competition: Competition }) {
   );
 }
 
-function EndCompetition({ competition }: { competition: Competition }) {
+function EndCompetition({
+  competition,
+  playerId,
+}: {
+  competition: Competition;
+  playerId: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
-  const queryKey = competitionQuery(competition.id).queryKey;
+  const refresh = (saved: Competition | CompetitionGame) =>
+    applyCompetitionWrite(client, competition.id, playerId, saved);
   const unfinished = competition.games.filter(
     (game) => game.status === "in_progress",
   ).length;
@@ -139,11 +159,10 @@ function EndCompetition({ competition }: { competition: Competition }) {
     mutationFn: () => endCompetition(competition.id),
     onSuccess: async (saved) => {
       dialog.current?.close();
-      await client.cancelQueries({ queryKey });
-      client.setQueryData(queryKey, saved);
+      await refresh(saved);
       void client.invalidateQueries({ queryKey: competitionsQuery.queryKey });
     },
-    onError: () => client.invalidateQueries({ queryKey }),
+    onError: () => scheduleCompetitionRefresh(client, competition.id, playerId),
   });
 
   return (
@@ -203,7 +222,12 @@ function EndCompetition({ competition }: { competition: Competition }) {
 
 export function CompetitionDetail({ playerId }: { playerId: string }) {
   return (
-    <CompetitionView backTo="/competitions" backLabel="Back to competitions">
+    <CompetitionView
+      viewerId={playerId}
+      backTo="/competitions"
+      backLabel="Back to competitions"
+      compactBack
+    >
       {(competition) => (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -212,6 +236,13 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
             </h1>
             <StatusBadge status={competition.status} />
           </div>
+          {competition.status === "open" && (
+            <AddGameForm
+              key={competition.id}
+              competition={competition}
+              playerId={playerId}
+            />
+          )}
           <section aria-label="Roster" className="panel space-y-2">
             <h2 className="text-lg font-semibold">Roster</h2>
             <ul className="grid gap-1 sm:grid-cols-2">
@@ -231,9 +262,6 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
               ))}
             </ul>
           </section>
-          {competition.status === "open" && (
-            <AddGameForm key={competition.id} competition={competition} />
-          )}
           <section aria-label="Games" className="space-y-3">
             <h2 className="text-lg font-semibold">Games</h2>
             {competition.games.length === 0 ? (
@@ -287,7 +315,11 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
           </section>
           {competition.status === "open" &&
             playerId === competition.organizer.id && (
-              <EndCompetition key={competition.id} competition={competition} />
+              <EndCompetition
+                key={competition.id}
+                competition={competition}
+                playerId={playerId}
+              />
             )}
         </>
       )}

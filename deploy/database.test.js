@@ -211,6 +211,32 @@ test("the migration enforces player identity and valid games", async (t) => {
       /Competition name is required/,
     );
   }
+  await migrate(database, "0004_game_timing_and_avatars.sql");
+  const preRevision = await snapshot();
+  await migrate(database, "0005_player_friendships.sql");
+  await migrate(database, "0006_competition_revision.sql");
+  assert.deepEqual(await snapshot(), preRevision);
+  const revision = () =>
+    database
+      .prepare("SELECT revision FROM competitions WHERE id = 'competition'")
+      .first("revision");
+  assert.equal(await revision(), 0);
+  await assert.rejects(
+    database.batch([
+      database.prepare(
+        "UPDATE competition_games SET first_score = 2 WHERE id = 'game'",
+      ),
+      database.prepare(
+        "UPDATE competition_games SET first_score = -1 WHERE id = 'game'",
+      ),
+    ]),
+    /CHECK/,
+  );
+  assert.equal(await revision(), 0);
+  await database
+    .prepare("UPDATE competition_games SET first_score = 2 WHERE id = 'game'")
+    .run();
+  assert.equal(await revision(), 1);
 });
 
 async function migrate(database, file = "0001_players_and_games.sql") {
@@ -273,6 +299,10 @@ test("NestJS player and competition API persists and authorizes requests through
   await migrate(database, "0003_require_competition_for_games.sql");
 
   await migrate(database, "0004_game_timing_and_avatars.sql");
+
+  await migrate(database, "0005_player_friendships.sql");
+
+  await migrate(database, "0006_competition_revision.sql");
 
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("../apps/backend/dist/app.module.js");
@@ -430,6 +460,7 @@ test("NestJS player and competition API persists and authorizes requests through
     status: 404,
   });
   await checkCompetitionApi(request, { alex, sam, pat, alexId, samId, patId });
+  await checkFriendshipApi(request, { alex, sam, pat, alexId, samId, patId });
   const sharp = (await import("sharp")).default;
   const image = await sharp({
     create: { width: 2, height: 2, channels: 3, background: "red" },
@@ -519,6 +550,63 @@ test("the private D1 batch validates requests and rolls back a failed batch", as
   );
 });
 
+async function checkFriendshipApi(
+  request,
+  { alex, sam, pat, alexId, samId, patId },
+) {
+  const path = "me/friendships";
+  const list = (email, status) => request(path, { email, status });
+  const send = (email, playerId, options) =>
+    request(`${path}/${playerId}/request`, { email, data: {}, ...options });
+  const accept = (email, playerId, options) =>
+    request(`${path}/${playerId}/accept`, { email, data: {}, ...options });
+
+  await list(undefined, 401);
+  await list("unregistered@example.com", 403);
+  await send(undefined, samId, { status: 401 });
+  await accept("unregistered@example.com", alexId, { status: 403 });
+  await send(alex, alexId.toUpperCase(), {
+    status: 400,
+    code: "INVALID_FRIEND_TARGET",
+  });
+  await send(alex, randomUUID(), { status: 404, code: "PLAYER_NOT_FOUND" });
+
+  const outgoing = { playerId: samId, status: "outgoing" };
+  const incoming = { playerId: alexId, status: "incoming" };
+  assert.deepEqual(await send(alex, samId), outgoing);
+  assert.deepEqual(await send(alex, samId), outgoing);
+  assert.deepEqual(await send(sam, alexId), incoming);
+  await accept(alex, samId, {
+    status: 403,
+    code: "NOT_FRIEND_REQUEST_RECIPIENT",
+  });
+  await accept(pat, alexId, { status: 404, code: "FRIEND_REQUEST_NOT_FOUND" });
+  assert.deepEqual(await list(alex), { relationships: [outgoing] });
+  assert.deepEqual(await list(sam), { relationships: [incoming] });
+  assert.deepEqual(await list(pat), { relationships: [] });
+
+  const accepted = { playerId: alexId, status: "friends" };
+  assert.deepEqual(
+    await Promise.all([accept(sam, alexId), accept(sam, alexId)]),
+    [accepted, accepted],
+  );
+  assert.deepEqual(await list(sam), { relationships: [accepted] });
+  assert.deepEqual(await list(alex), {
+    relationships: [{ playerId: samId, status: "friends" }],
+  });
+  assert.deepEqual(await send(alex, samId), {
+    playerId: samId,
+    status: "friends",
+  });
+
+  const crossed = await Promise.all([send(alex, patId), send(pat, alexId)]);
+  assert.deepEqual(crossed.map(({ status }) => status).sort(), [
+    "incoming",
+    "outgoing",
+  ]);
+  assert.deepEqual(await list(pat), { relationships: [crossed[1]] });
+}
+
 async function checkCompetitionApi(
   request,
   { alex, sam, pat, alexId, samId, patId },
@@ -561,6 +649,8 @@ async function checkCompetitionApi(
   const competition = await createCompetition([alexId, samId], 201);
   const competitionPath = `competitions/${competition.id}`;
   assert.equal(competition.status, "open");
+  assert.equal(competition.revision, undefined);
+  assert.equal((await request(competitionPath, { email: alex })).revision, 0);
   assert.equal(competition.name, "Friday Doubles");
   assert.equal(competition.type, "free-form");
   assert.deepEqual(competition.roster, [
@@ -569,8 +659,11 @@ async function checkCompetitionApi(
   ]);
   assert.deepEqual(competition.organizer, competition.roster[0]);
   assert.deepEqual(competition.games, []);
-  assert.deepEqual(await request(competitionPath, { email: pat }), competition);
-  const { games: _games, ...summary } = competition;
+  assert.deepEqual(await request(competitionPath, { email: pat }), {
+    ...competition,
+    revision: 0,
+  });
+  const { games: _games, revision: _revision, ...summary } = competition;
   assert.deepEqual(await request("competitions", { email: sam }), {
     competitions: [summary],
   });
@@ -587,6 +680,9 @@ async function checkCompetitionApi(
 
   const game11 = await createGame(11);
   const game21 = await createGame(21);
+  const savedRevision = async () =>
+    (await request(competitionPath, { email: alex })).revision;
+  assert.equal(await savedRevision(), 2);
   assert.equal(game11.creatorId, patId);
   assert.equal(game11.status, "in_progress");
   assert.equal(game11.tied, false);
@@ -633,6 +729,8 @@ async function checkCompetitionApi(
     code: "POINT_ACTION_CONFLICT",
   });
 
+  assert.equal(await savedRevision(), 3);
+
   async function finishAtDeuce(game, firstPlayerPoints) {
     for (let score = firstPlayerPoints; score < game.target - 1; score++) {
       await point(game, alexId);
@@ -655,24 +753,36 @@ async function checkCompetitionApi(
       result.players.map(({ score }) => score),
       [game.target + 1, game.target - 1],
     );
+    const finishedRevision = await savedRevision();
     assert.deepEqual(
       await point(game, alexId, { actionId: winningActionId }),
       result,
     );
     await point(game, samId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });
+    assert.equal(await savedRevision(), finishedRevision);
     return result;
   }
 
   const finished11 = await finishAtDeuce(game11, 1);
   const rematch = (game, options = {}) =>
     request(`${options.path ?? competitionPath}/games/${game.id}/rematch`, {
-      email: pat,
+      email: alex,
       data: {},
       status: 201,
       ...options,
     });
   await rematch(game21, { status: 409, code: "GAME_NOT_FINISHED" });
   await rematch(finished11, { email: undefined, status: 401 });
+  const beforeDeniedRematch = await request(competitionPath, { email: alex });
+  await rematch(finished11, {
+    email: pat,
+    status: 403,
+    code: "NOT_COMPETITION_ORGANIZER",
+  });
+  assert.deepEqual(
+    await request(competitionPath, { email: alex }),
+    beforeDeniedRematch,
+  );
   const unrelated = await createCompetition([samId, patId], 201);
   await rematch(finished11, {
     path: `competitions/${unrelated.id}`,
@@ -685,7 +795,7 @@ async function checkCompetitionApi(
   });
   assert.notEqual(replay.id, finished21.id);
   assert.equal(replay.competitionId, competition.id);
-  assert.equal(replay.creatorId, patId);
+  assert.equal(replay.creatorId, alexId);
   assert.equal(replay.target, 21);
   assert.equal(replay.status, "in_progress");
   assert.equal(replay.winnerId, null);
@@ -735,8 +845,12 @@ async function checkCompetitionApi(
   });
   assert.equal(results.get(racing.id).status, "abandoned");
   assert.equal(results.get(racing.id).players[0].score, race.code ? 0 : 1);
+  const endedRevision = await savedRevision();
   assert.deepEqual(await end(), ended);
-  assert.deepEqual(await request(competitionPath, { email: sam }), ended);
+  assert.deepEqual(await request(competitionPath, { email: sam }), {
+    ...ended,
+    revision: endedRevision,
+  });
   await createGame(11, 409);
   await rematch(finished21, { status: 409, code: "COMPETITION_ENDED" });
   await point(abandoned, samId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });

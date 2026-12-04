@@ -1,5 +1,6 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { avatarHostname, fetchAvatar } from "./avatar-gateway.js";
+import { CompetitionEventRelay } from "./competition-events.js";
 import { d1Hostname, fetchD1 } from "./d1-gateway.js";
 import { fetchPrivateSite } from "./private-site.js";
 
@@ -16,6 +17,25 @@ export class D1Gateway extends WorkerEntrypoint {
 export class AvatarGateway extends WorkerEntrypoint {
   fetch(request) {
     return fetchAvatar(request, this.env.AVATARS);
+  }
+}
+
+export class CompetitionEvents extends DurableObject {
+  relay = new CompetitionEventRelay();
+
+  fetch(request) {
+    const url = new URL(request.url);
+    if (request.method !== "GET" || url.pathname !== "/subscribe") {
+      return new Response(null, { status: 404 });
+    }
+    const expiry = url.searchParams.get("expires");
+    return this.relay.subscribe(
+      expiry === null ? undefined : Number(expiry) * 1_000 - Date.now(),
+    );
+  }
+
+  publish(revision) {
+    this.relay.publish(revision);
   }
 }
 
