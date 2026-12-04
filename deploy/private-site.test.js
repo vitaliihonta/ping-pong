@@ -102,7 +102,6 @@ test("live subscriptions check Access, registration, and competition scope befor
   let subscribed = 0;
   let containerStatus = 403;
   const env = {
-    COMPETITION_LIVE: "1",
     PING_PONG: {
       getByName: () => ({
         fetch(forwarded) {
@@ -183,8 +182,6 @@ test("live subscriptions check Access, registration, and competition scope befor
       .status,
     403,
   );
-  env.COMPETITION_LIVE = "0";
-  assert.match(await (await connect()).text(), /event: disabled/);
   assert.equal(subscribed, 3);
 });
 
@@ -199,7 +196,6 @@ test("only successful private mutation responses can publish revisions", async (
   const published = [];
   const background = [];
   const env = {
-    COMPETITION_LIVE: "1",
     PING_PONG: {
       getByName: () => ({
         fetch(request) {

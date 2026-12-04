@@ -27,7 +27,6 @@
       }
     ]
   },
-  "vars": { "COMPETITION_LIVE": "0" },
   "exports": {
     "CompetitionEvents": {
       "type": "durable-object",

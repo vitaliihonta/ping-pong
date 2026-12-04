@@ -58,7 +58,6 @@ export async function fetchPrivateSite(request, env, ctx) {
   const competitionId = mutationPath.exec(url.pathname)?.[1]?.toLowerCase();
   const savedId = response.headers.get(competitionIdHeader);
   if (
-    env.COMPETITION_LIVE === "1" &&
     request.method === "POST" &&
     response.ok &&
     competitionId &&
@@ -131,13 +130,6 @@ async function subscribe(request, env, email, expiresAt, url, origin) {
   );
   if (!authorized.ok) return privateResponse(authorized);
   await authorized.body?.cancel();
-  if (env.COMPETITION_LIVE !== "1") {
-    return privateResponse(
-      new Response("event: disabled\ndata: {}\n\n", {
-        headers: { "Content-Type": "text/event-stream; charset=utf-8" },
-      }),
-    );
-  }
   const relayUrl = new URL("https://competition-events.internal/subscribe");
   if (Number.isSafeInteger(expiresAt))
     relayUrl.searchParams.set("expires", String(expiresAt));

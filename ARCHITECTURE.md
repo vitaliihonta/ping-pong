@@ -43,9 +43,7 @@ subscription before it reaches the relay.
 
 Web and Android phone treat events as requests to refresh the authenticated
 competition detail. Only the saved snapshot advances the displayed revision.
-Foreground refresh also catches a write whose hint was lost. All game writes
-still go through the ordinary NestJS HTTP routes.
+Foreground polling also catches writes when a hint is lost or the stream is
+unavailable. All game writes still go through the ordinary NestJS HTTP routes.
 
-The checked-in configuration disables relay streaming with
-`COMPETITION_LIVE=0`. The clients use foreground HTTP refresh in that mode.
 Apply the additive D1 migration before releasing code that reads the revision.

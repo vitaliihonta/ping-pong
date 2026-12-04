@@ -14,7 +14,6 @@ import org.json.JSONObject
 
 internal sealed interface CompetitionEvent {
     data object Ready : CompetitionEvent
-    data object Disabled : CompetitionEvent
     data class Changed(val revision: Long) : CompetitionEvent
 }
 
@@ -30,11 +29,6 @@ internal fun competitionEvents(id: String, bearer: String) = callbackFlow {
     val reader = launch(Dispatchers.IO) {
         try {
             val status = connection.responseCode
-            if (status == 204) {
-                trySend(CompetitionEvent.Disabled)
-                close()
-                return@launch
-            }
             if (status != 200) {
                 val error = connection.errorStream?.use {
                     runCatching { JSONObject(it.readLimited(4096).toString(Charsets.UTF_8)) }.getOrNull()
@@ -58,11 +52,6 @@ internal fun competitionEvents(id: String, bearer: String) = callbackFlow {
                         line.isEmpty() -> {
                             when (event) {
                                 "ready" -> trySend(CompetitionEvent.Ready)
-                                "disabled" -> {
-                                    trySend(CompetitionEvent.Disabled)
-                                    close()
-                                    return@launch
-                                }
                                 "competition-changed" -> {
                                     val revision = runCatching { JSONObject(data).getLong("revision") }.getOrNull()
                                     if (revision != null && revision >= 0) trySend(CompetitionEvent.Changed(revision))

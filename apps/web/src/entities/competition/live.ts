@@ -22,7 +22,6 @@ export function useCompetitionLive(
     if (!open) return;
     let active = false;
     let denied = false;
-    let disabled = false;
     let running = false;
     let trailing = false;
     let wanted = -1;
@@ -89,7 +88,7 @@ export function useCompetitionLive(
     }
 
     function connect() {
-      if (!active || disabled) return;
+      if (!active) return;
       const stream = new EventSource(`/api${competitionHref(id)}/events`);
       source = stream;
       function lost() {
@@ -118,13 +117,6 @@ export function useCompetitionLive(
         void refresh();
       });
       stream.addEventListener("heartbeat", heard);
-      stream.addEventListener("disabled", () => {
-        if (source !== stream) return;
-        disabled = true;
-        stream.close();
-        source = undefined;
-        window.clearTimeout(watchdog);
-      });
       stream.addEventListener(
         "competition-changed",
         (message: MessageEvent<string>) => {

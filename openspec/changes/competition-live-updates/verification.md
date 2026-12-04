@@ -10,6 +10,6 @@
 
 One instrumented run measured 314 ms from an Android save to the Chrome update after a stale read. The first Android UI inspection observed the Chrome save within 2.1 seconds, including the inspection delay. A deliberately dropped hint recovered in 23.1 seconds. With streaming disabled, one recurring detail read was observed in a 34-second window after startup. These are local samples. A representative p95 still needs to be measured on the intended Access path.
 
-## Rollout gate
+## Deployment verification
 
-The localhost emulator build used a test-only API origin, certificate, and identity. The real Access and container path still requires an authorized environment to verify Safari, Android Managed OAuth, disconnect cleanup, and representative latency. The checked-in Worker configuration keeps streaming disabled.
+The localhost emulator build used a test-only API origin, certificate, and identity. The project owner confirmed live updates on their devices after enabling streaming on the deployed Worker. Streaming now runs by default. Disconnect cleanup and representative latency through Cloudflare Access remain unmeasured.

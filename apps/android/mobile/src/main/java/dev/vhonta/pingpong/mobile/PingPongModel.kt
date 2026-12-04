@@ -14,7 +14,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -282,7 +281,6 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                     break
                 }
                 try {
-                    var disabled = false
                     competitionEvents(id, session.token).collect { event ->
                         if (activeSubscription !== subscription) return@collect
                         when (event) {
@@ -291,11 +289,9 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                                 retryMs = 1_000
                                 requestCompetitionRefresh()
                             }
-                            CompetitionEvent.Disabled -> disabled = true
                             is CompetitionEvent.Changed -> requestCompetitionRefresh(event.revision)
                         }
                     }
-                    if (disabled) awaitCancellation()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: ApiFailure) {

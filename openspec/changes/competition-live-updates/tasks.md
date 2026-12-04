@@ -9,7 +9,7 @@
 
 ## 3. Cloudflare Worker and Durable Object
 
-- [x] 3.1 Add registration- and competition-authorized subscriptions, private fan-out, heartbeat and lease handling, bounded buffering, and a switch to disable SSE.
+- [x] 3.1 Add registration- and competition-authorized subscriptions, private fan-out, heartbeat and lease handling, and bounded buffering.
 - [x] 3.2 Publish only from successful authoritative mutation responses. Verify origin, expiry, isolation, disconnect cleanup, and continued HTTP writes during a relay failure.
 
 ## 4. Web and Android phone

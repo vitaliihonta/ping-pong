@@ -104,7 +104,6 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
         return fetchPrivateSite(request, {
           PING_PONG,
           COMPETITION_EVENTS: env.COMPETITION_EVENTS,
-          COMPETITION_LIVE: "1",
         }, {
           access: { getIdentity: () => ({ email: "tester@example.com" }) },
           waitUntil: (task) => ctx.waitUntil(task),
