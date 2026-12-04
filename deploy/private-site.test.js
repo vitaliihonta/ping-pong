@@ -33,6 +33,7 @@ for (const email of [owner, tester]) {
         Cookie: "CF_Authorization=session",
         Authorization: "Bearer cloudflare-token",
         "X-Ping-Pong-Verified-Email": "forged@example.com",
+        "X-Ping-Pong-Require-App-Session": "1",
       },
     });
     const response = await fetchPrivateSite(
@@ -50,6 +51,10 @@ for (const email of [owner, tester]) {
                 );
                 assert.equal(forwarded.headers.has("Cookie"), false);
                 assert.equal(forwarded.headers.has("Authorization"), false);
+                assert.equal(
+                  forwarded.headers.has("X-Ping-Pong-Require-App-Session"),
+                  false,
+                );
                 assert.equal(
                   forwarded.headers.get("X-Ping-Pong-Verified-Email"),
                   email,

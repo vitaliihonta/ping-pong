@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fetchPrivateSite } from "./private-site.js";
+
+const origin = "https://sessions.example.com";
+const audience = "staging-audience";
+const id = "11dc4347-25bf-48df-afa6-b190869a398b";
+const expiry = Math.floor(Date.now() / 1000) + 3600;
+
+function fixture() {
+  const forwarded = [];
+  const subscriptions = [];
+  let valid = true;
+  let authorizedUntil = expiry;
+  const env = {
+    APPLICATION_SESSION_ORIGIN: origin,
+    APPLICATION_SESSION_ACCESS_AUD: audience,
+    PING_PONG: {
+      getByName: () => ({
+        async fetch(request) {
+          forwarded.push(request);
+          const route = request.headers.get("X-Ping-Pong-Session-Route");
+          if (route === "bootstrap")
+            return Response.json({
+              kind: "session",
+              refresh: "refresh-token",
+              expiresAt: expiry,
+              access: { token: "access-token", expiresAt: expiry },
+            });
+          if (route === "logout") return new Response(null, { status: 204 });
+          if (request.headers.has("X-Ping-Pong-Require-App-Session")) {
+            if (
+              !valid ||
+              request.headers.get("Authorization") !== "Bearer access-token"
+            )
+              return Response.json(
+                { code: "APPLICATION_SESSION_REQUIRED" },
+                { status: 401 },
+              );
+            return Response.json(
+              {},
+              {
+                headers: {
+                  "X-Ping-Pong-Authorized-Until": String(authorizedUntil),
+                },
+              },
+            );
+          }
+          return new Response("shell");
+        },
+      }),
+    },
+    COMPETITION_EVENTS: {
+      getByName: (key) => ({
+        fetch: (url) => {
+          subscriptions.push([key, new URL(url).searchParams.get("expires")]);
+          return new Response("ready");
+        },
+      }),
+    },
+  };
+  const access = {
+    aud: audience,
+    getIdentity: async () => ({ email: "Player@Example.com" }),
+  };
+  const request = (path, init = {}, ctx = {}) =>
+    fetchPrivateSite(new Request(origin + path, init), env, ctx);
+  return {
+    request,
+    access,
+    forwarded,
+    subscriptions,
+    revoke: () => {
+      valid = false;
+    },
+    expire: () => {
+      authorizedUntil = Math.floor(Date.now() / 1000);
+    },
+  };
+}
+
+test("staged application routes enforce the bootstrap boundary and hide browser tokens", async () => {
+  const { request, access, forwarded } = fixture();
+  assert.equal((await request("/competitions")).status, 200);
+  assert.equal((await request("/internal/query")).status, 404);
+  assert.equal(
+    (await request("/api/session/bootstrap", { method: "POST" })).status,
+    404,
+  );
+  assert.equal(
+    (await request("/auth/access", {}, { access: { ...access, aud: "wrong" } }))
+      .status,
+    401,
+  );
+  const signup = await request(
+    "/auth/access?return=//example.net",
+    {},
+    { access },
+  );
+  assert.equal(signup.status, 303);
+  assert.equal(signup.headers.get("Location"), "/competitions");
+  assert.equal(await signup.text(), "");
+  const cookies = signup.headers.getSetCookie();
+  assert.ok(
+    cookies.some((value) =>
+      value.startsWith("__Host-ping-pong-access=access-token; Path=/;"),
+    ),
+  );
+  assert.ok(
+    cookies.some((value) =>
+      value.startsWith(
+        "__Secure-ping-pong-refresh=refresh-token; Path=/api/session;",
+      ),
+    ),
+  );
+  assert.ok(
+    cookies.every((value) => value.includes("HttpOnly; Secure; SameSite=Lax")),
+  );
+  assert.equal(
+    forwarded.at(-1).headers.get("X-Ping-Pong-Verified-Email"),
+    "player@example.com",
+  );
+  const native = await request(
+    "/api/session/access",
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer cloudflare-token" },
+    },
+    { access },
+  );
+  assert.equal((await native.json()).refresh, "refresh-token");
+  assert.equal(
+    (
+      await request(
+        "/api/session/access",
+        {
+          method: "POST",
+          headers: {
+            Cookie: "CF_Authorization=web",
+            Authorization: "Bearer other",
+          },
+        },
+        { access },
+      )
+    ).status,
+    403,
+  );
+});
+
+test("staged API scrubs client trust headers and rejects cross-origin cookie mutations", async () => {
+  const { request, forwarded, subscriptions, revoke } = fixture();
+  const headers = { Cookie: "__Host-ping-pong-access=access-token" };
+  const denied = await request("/api/me", {
+    headers: {
+      "X-Ping-Pong-Verified-Email": "forged@example.com",
+      "X-Ping-Pong-Session-Route": "bootstrap",
+    },
+  });
+  assert.equal(denied.status, 401);
+  assert.equal(
+    forwarded.at(-1).headers.has("X-Ping-Pong-Verified-Email"),
+    false,
+  );
+  assert.equal(
+    forwarded.at(-1).headers.has("X-Ping-Pong-Session-Route"),
+    false,
+  );
+  const protectedResponse = await request("/api/me", { headers });
+  assert.equal(protectedResponse.status, 200);
+  assert.equal(
+    protectedResponse.headers.has("X-Ping-Pong-Authorized-Until"),
+    false,
+  );
+  assert.equal(
+    (
+      await request("/api/session/logout", {
+        method: "POST",
+        headers: { ...headers, Origin: "https://unrelated.example.net" },
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await request("/api/session/refresh", { method: "POST" })).status,
+    403,
+  );
+  const stream = `/api/competitions/${id}/events`;
+  assert.equal((await request(stream)).status, 401);
+  assert.deepEqual(subscriptions, []);
+  assert.equal((await request(stream, { headers })).status, 200);
+  assert.deepEqual(subscriptions, [[id, String(expiry)]]);
+  revoke();
+  assert.equal((await request(stream, { headers })).status, 401);
+  assert.equal(subscriptions.length, 1);
+  const other = fixture();
+  other.expire();
+  assert.equal((await other.request(stream, { headers })).status, 403);
+  assert.deepEqual(other.subscriptions, []);
+});
