@@ -2,8 +2,9 @@ import {
   QueryClient,
   QueryClientProvider,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
-import { lazy, StrictMode, Suspense } from "react";
+import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
 import { currentPlayerQuery } from "@/entities/player";
@@ -15,6 +16,15 @@ import {
 import { PlayersPage } from "@/pages/players";
 import { Registration } from "@/pages/registration";
 import { ApiError } from "@/shared/api/request";
+import {
+  appSessionsEnabled,
+  initializeWebSessions,
+  signOutKey,
+  signOutWeb,
+  startWebSignIn,
+  webSignedOut,
+  webSignOutPending,
+} from "@/shared/api/web-session";
 import { Loading, RequestError } from "@/shared/ui/request-state";
 import { GameInvitationBanner } from "./game-invitation-banner";
 import { DesktopNavigation, MobileNavigation } from "./navigation";
@@ -35,12 +45,92 @@ function App() {
       </Suspense>
     );
   }
+  return <ConfiguredApp />;
+}
+
+function ConfiguredApp() {
+  const config = useQuery({
+    queryKey: ["session-config"],
+    queryFn: ({ signal }) => initializeWebSessions(signal),
+    staleTime: Infinity,
+  });
+  if (config.isPending) return <Loading>Loading sign-in…</Loading>;
+  if (config.error)
+    return (
+      <RequestError error={config.error} retry={() => void config.refetch()} />
+    );
   return <ProductApp />;
 }
 
 function ProductApp() {
-  const me = useQuery(currentPlayerQuery);
+  const client = useQueryClient();
+  const [signedOut, setSignedOut] = useState(webSignedOut);
+  const [signOutError, setSignOutError] = useState<Error>();
+  const [signingOut, setSigningOut] = useState(false);
+  const me = useQuery({ ...currentPlayerQuery, enabled: !signedOut });
   const registered = Boolean(me.data?.player) && !me.isError;
+  useEffect(() => {
+    if (!appSessionsEnabled()) return;
+    if (webSignOutPending()) {
+      setSigningOut(true);
+      void signOutWeb()
+        .catch(() =>
+          setSignOutError(
+            new Error(
+              "You’re signed out on this tab. Try again to finish signing out on the server.",
+            ),
+          ),
+        )
+        .finally(() => setSigningOut(false));
+    }
+    function sync(event: StorageEvent) {
+      if (event.key === signOutKey) {
+        client.clear();
+        window.location.reload();
+      }
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [client]);
+
+  function signOut() {
+    setSignedOut(true);
+    setSigningOut(true);
+    const revoke = signOutWeb();
+    client.removeQueries({
+      predicate: (query) => query.queryKey[0] !== "session-config",
+    });
+    setSignOutError(undefined);
+    void revoke
+      .catch((error: unknown) => {
+        setSignOutError(
+          error instanceof Error
+            ? error
+            : new Error("Try again to finish signing out on the server."),
+        );
+      })
+      .finally(() => setSigningOut(false));
+  }
+
+  if (
+    appSessionsEnabled() &&
+    (signedOut || (me.error instanceof ApiError && me.error.status === 401))
+  ) {
+    return (
+      <main className="panel mx-auto my-6 max-w-md space-y-3">
+        <h1 className="text-xl font-bold">Ping Pong</h1>
+        {signOutError && <RequestError error={signOutError} retry={signOut} />}
+        <button
+          type="button"
+          className="action"
+          disabled={signingOut}
+          onClick={startWebSignIn}
+        >
+          Sign in
+        </button>
+      </main>
+    );
+  }
 
   return (
     <div
@@ -59,6 +149,15 @@ function ProductApp() {
           Ping Pong
         </NavLink>
         {registered && <MobileNavigation />}
+        {registered && appSessionsEnabled() && (
+          <button
+            type="button"
+            className="min-h-11 rounded-md border px-3"
+            onClick={signOut}
+          >
+            Sign out
+          </button>
+        )}
       </header>
       <div
         className={
