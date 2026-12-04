@@ -69,6 +69,8 @@ private fun JSONObject.toCompetitionGame(): CompetitionGame {
         winnerId = if (isNull("winnerId")) null else getString("winnerId"),
         createdAt = optString("createdAt"),
         endedAt = if (isNull("endedAt")) null else getString("endedAt"),
+        rematchOfId = if (isNull("rematchOfId")) null else getString("rematchOfId"),
+        createdRevision = if (isNull("createdRevision")) null else getLong("createdRevision"),
         scores = getJSONArray("players").objects { CompetitionScore(it.getString("id"), it.getLong("score")) },
     )
 }

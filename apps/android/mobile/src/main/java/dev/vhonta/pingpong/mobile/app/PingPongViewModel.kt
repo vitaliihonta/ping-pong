@@ -8,12 +8,15 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionRepository
+import dev.vhonta.pingpong.mobile.data.invitations.GameInvitationRepository
+import dev.vhonta.pingpong.mobile.data.invitations.InvitationWatchHandoff
 import dev.vhonta.pingpong.mobile.data.network.ApiFailure
 import dev.vhonta.pingpong.mobile.data.players.PlayerRepository
 import dev.vhonta.pingpong.mobile.data.session.SessionRepository
 import dev.vhonta.pingpong.mobile.ui.RequestState
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionDestination
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionScreenState
+import dev.vhonta.pingpong.mobile.ui.invitations.GameInvitationState
 import dev.vhonta.pingpong.mobile.ui.players.PlayerDirectoryState
 import dev.vhonta.pingpong.mobile.ui.session.SessionState
 
@@ -36,6 +39,12 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
             CompetitionDestination.Scoreboard -> Page.Scoreboard
         }
     }
+    val invitations = GameInvitationState(viewModelScope, GameInvitationRepository(), session, requests) {
+        competition.openInvitedGame(it.competitionId, it.gameId)
+    }
+    private val watchHandoff = InvitationWatchHandoff(
+        application, viewModelScope, invitations::pendingForWatch, invitations::openFromWatch,
+    )
 
     private var initialized = false
     val busy get() = requests.busy
@@ -49,6 +58,11 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
         if (initialized) return
         initialized = true
         if (session.pending == null) loadProfile()
+    }
+
+    override fun onCleared() {
+        watchHandoff.close()
+        super.onCleared()
     }
 
     private fun loadProfile() = requests.run {
@@ -100,9 +114,13 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
         directory.saveAvatar(uri)
     }
 
-    fun updateForeground(active: Boolean) = competition.updateForeground(active)
+    fun updateForeground(active: Boolean) {
+        competition.updateForeground(active)
+        invitations.updateForeground(active)
+    }
 
     private suspend fun loadCompetitions() {
+        invitations.refreshAccount()
         competition.load()
         directory.load()
     }
@@ -111,6 +129,7 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
         if (error.requiresSignIn) session.expire() else session.requireRegistration()
         directory.clear()
         competition.clear()
+        invitations.clear()
         page = Page.Competitions
         if (error.requiresSignIn) session.clearStoredCredential()
     }

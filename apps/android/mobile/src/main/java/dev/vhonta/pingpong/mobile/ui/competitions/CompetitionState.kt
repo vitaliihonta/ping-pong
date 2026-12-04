@@ -12,18 +12,26 @@ internal class CompetitionState {
     var detail by mutableStateOf<Competition?>(null)
         private set
     var selectedGameId by mutableStateOf<String?>(null)
+        private set
+    private var scoreboardRevision: Long? = null
     var pendingPoints by mutableStateOf<Map<String, PointAction>>(emptyMap())
     var savingPoint by mutableStateOf(false)
 
     fun open(saved: Competition) {
         detail = saved
-        selectedGameId = null
+        selectGame(null)
     }
 
-    fun applySnapshot(saved: Competition) {
+    fun selectGame(id: String?, revision: Long? = null) {
+        selectedGameId = id
+        scoreboardRevision = revision
+    }
+
+    fun applySnapshot(saved: Competition, viewerId: String?) {
         val current = detail ?: return
         if (saved.summary.id == current.summary.id && saved.revision >= current.revision &&
             (current.summary.isOpen || !saved.summary.isOpen)) {
+            followRematch(saved, viewerId)
             if (!saved.summary.isOpen) {
                 detail = saved
                 return
@@ -35,6 +43,21 @@ internal class CompetitionState {
             }
             detail = saved.copy(games = games.values.toList())
         }
+    }
+
+    private fun followRematch(saved: Competition, viewerId: String?) {
+        val sourceId = selectedGameId ?: return
+        val baseline = scoreboardRevision
+        if (baseline == null) {
+            scoreboardRevision = saved.revision
+            return
+        }
+        val source = saved.games.find { it.id == sourceId } ?: return
+        if (source.scores.none { it.playerId == viewerId }) return
+        val rematch = saved.games
+            .filter { it.rematchOfId == sourceId && (it.createdRevision ?: 0) in (baseline + 1)..saved.revision }
+            .maxByOrNull { it.createdRevision ?: 0 } ?: return
+        selectGame(rematch.id, saved.revision)
     }
 
     fun applyEnd(saved: Competition) {
@@ -59,7 +82,7 @@ internal class CompetitionState {
 
     fun clear() {
         detail = null
-        selectedGameId = null
+        selectGame(null)
         pendingPoints = emptyMap()
     }
 }
