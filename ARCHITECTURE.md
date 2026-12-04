@@ -15,6 +15,13 @@ Worker entrypoint prepares and binds the statement on `DB` and returns rows.
 Wrangler uses that same binding as the target for migrations in
 `deploy/migrations`.
 
+Feature DAOs own application queries and ordered batches. The shared
+[database provider](apps/backend/src/infrastructure/database/database.ts)
+passes compiled statements to the
+[D1 client](apps/backend/src/infrastructure/database/d1.client.ts).
+The [backend development guide](apps/backend/AGENTS.md) traces scoring from
+the route through the service and DAO.
+
 The public Worker has no route to the query entrypoint. The container runs with
 internet egress disabled. It has no database API token. NestJS is trusted
 with SQL access to the bound database and constructs all SQL itself.
