@@ -74,6 +74,11 @@ export class PingPong extends DurableObject {
       avatarHostname,
       this.ctx.exports.AvatarGateway,
     );
+    // TODO - check blue/green rollout options
+    const info = await container.inspect();
+    if (info?.image && info.image !== container.images.base) {
+      await container.destroy();
+    }
     if (!container.running) {
       container.start({
         image: container.images.base,
