@@ -1,16 +1,19 @@
-package dev.vhonta.pingpong.mobile
+package dev.vhonta.pingpong.mobile.data.competitions
 
 import android.net.Uri
-import java.io.EOFException
-import java.io.IOException
-import java.io.Reader
-import java.net.HttpURLConnection
-import java.net.URL
+import dev.vhonta.pingpong.mobile.data.network.ApiFailure
+import dev.vhonta.pingpong.mobile.data.network.apiOrigin
+import dev.vhonta.pingpong.mobile.data.network.readLimited
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.EOFException
+import java.io.IOException
+import java.io.Reader
+import java.net.HttpURLConnection
+import java.net.URL
 
 internal sealed interface CompetitionEvent {
     data object Ready : CompetitionEvent

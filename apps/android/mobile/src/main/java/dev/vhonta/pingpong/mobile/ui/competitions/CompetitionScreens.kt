@@ -1,4 +1,4 @@
-package dev.vhonta.pingpong.mobile
+package dev.vhonta.pingpong.mobile.ui.competitions
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
@@ -16,12 +15,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +37,19 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.vhonta.pingpong.mobile.app.PingPongModel
+import dev.vhonta.pingpong.mobile.data.competitions.Competition
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameSetup
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionSummary
+import dev.vhonta.pingpong.mobile.data.players.FriendshipStatus
+import dev.vhonta.pingpong.mobile.data.players.Player
+import dev.vhonta.pingpong.mobile.ui.theme.PlayerAvatar
+import dev.vhonta.pingpong.mobile.ui.theme.StatusBadge
+import dev.vhonta.pingpong.mobile.ui.theme.UchihaStatus
+import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
+import dev.vhonta.pingpong.mobile.ui.theme.badge
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle

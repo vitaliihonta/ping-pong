@@ -1,17 +1,17 @@
-package dev.vhonta.pingpong.mobile
+package dev.vhonta.pingpong.mobile.data.session
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
-import org.json.JSONObject
-import java.io.File
-import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
+import java.io.File
+import java.security.KeyStore
 
 internal data class Credential(val token: String, val expiresAt: Long?) {
     fun isExpired(): Boolean = expiresAt?.let { it <= System.currentTimeMillis() } ?: false

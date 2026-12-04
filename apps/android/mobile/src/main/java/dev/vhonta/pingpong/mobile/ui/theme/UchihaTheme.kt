@@ -1,4 +1,4 @@
-package dev.vhonta.pingpong.mobile
+package dev.vhonta.pingpong.mobile.ui.theme
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -26,6 +26,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.vhonta.pingpong.mobile.app.PingPongModel
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
+import dev.vhonta.pingpong.mobile.data.players.Player
 
 private val colors = lightColorScheme(
     primary = Color(UchihaTokens.action),

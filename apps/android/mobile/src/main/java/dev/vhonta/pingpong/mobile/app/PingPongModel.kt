@@ -1,15 +1,32 @@
-package dev.vhonta.pingpong.mobile
+package dev.vhonta.pingpong.mobile.app
 
 import android.app.Application
-import android.net.Uri
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionEvent
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameSetup
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionRepository
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionSummary
+import dev.vhonta.pingpong.mobile.data.competitions.PointAction
+import dev.vhonta.pingpong.mobile.data.network.ApiFailure
+import dev.vhonta.pingpong.mobile.data.network.readLimited
+import dev.vhonta.pingpong.mobile.data.players.Account
+import dev.vhonta.pingpong.mobile.data.players.FriendshipStatus
+import dev.vhonta.pingpong.mobile.data.players.Player
+import dev.vhonta.pingpong.mobile.data.players.PlayerRepository
+import dev.vhonta.pingpong.mobile.data.session.Credential
+import dev.vhonta.pingpong.mobile.data.session.ManagedOAuth
+import dev.vhonta.pingpong.mobile.data.session.SessionRepository
+import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionState
+import dev.vhonta.pingpong.mobile.ui.competitions.Competitions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,8 +39,9 @@ import java.util.UUID
 import kotlin.random.Random
 
 internal class PingPongModel(application: Application) : AndroidViewModel(application) {
-    private val oauth = ManagedOAuth("${application.packageName}:/oauth/callback")
-    private val store = CredentialStore(application)
+    private val sessionRepository = SessionRepository(application, "${application.packageName}:/oauth/callback")
+    private val playerRepository = PlayerRepository()
+    private val competitionRepository = CompetitionRepository()
     private val avatarCache = LruCache<String, Bitmap>(24)
     private var credential: Credential? = null
     private var initialized = false
@@ -86,9 +104,9 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun loadProfile() = runRequest {
-        credential = credential ?: withContext(Dispatchers.IO) { store.load() }
+        credential = credential ?: sessionRepository.loadCredential()
         if (credential != null) {
-            account = call { me() }
+            account = call { playerRepository.me(it) }
             if (account?.player != null) loadCompetitions()
         }
     }
@@ -96,7 +114,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     fun retryProfile() = loadProfile()
 
     fun signIn() = runRequest(fallback = "Could not start sign-in. Try again.") {
-        val (url, attempt) = withContext(Dispatchers.IO) { oauth.start() }
+        val (url, attempt) = sessionRepository.startSignIn()
         pending = attempt
         browserUrl = url
     }
@@ -117,17 +135,15 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
             return
         }
         runRequest(fallback = "Could not complete sign-in. Try again.") {
-            credential = withContext(Dispatchers.IO) {
-                oauth.exchange(code, attempt).also(store::save)
-            }
-            account = call { me() }
+            credential = sessionRepository.finishSignIn(code, attempt)
+            account = call { playerRepository.me(it) }
             if (account?.player != null) loadCompetitions()
         }
     }
 
     fun register(name: String) = runRequest {
         val email = account?.email ?: return@runRequest
-        account = call { register(email, name.trim()) }
+        account = call { playerRepository.register(it, email, name.trim()) }
         loadCompetitions()
     }
 
@@ -137,7 +153,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         when (page) {
             Page.Competitions -> loadCompetitions()
             Page.Players -> {
-                players = call { players() }
+                players = call { playerRepository.players(it) }
                 loadFriendships()
             }
             Page.CompetitionDetail, Page.Scoreboard -> Unit
@@ -145,18 +161,18 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     }
 
     fun updateFriendship(playerId: String, accept: Boolean) = runRequest {
-        val relationship = call { updateFriendship(playerId, accept) }
+        val relationship = call { playerRepository.updateFriendship(it, playerId, accept) }
         friendships = friendships.orEmpty() + (relationship.playerId to relationship.status)
     }
 
     fun openCompetition(id: String) = runRequest {
-        savedCompetition.open(call { competition(id) })
+        savedCompetition.open(call { competitionRepository.competition(it, id) })
         page = Page.CompetitionDetail
         startCompetitionWatch()
     }
 
     fun createCompetition(name: String, playerIds: List<String>) = runRequest {
-        savedCompetition.open(call { createCompetition(name, playerIds) })
+        savedCompetition.open(call { competitionRepository.createCompetition(it, name, playerIds) })
         page = Page.CompetitionDetail
         startCompetitionWatch()
     }
@@ -230,7 +246,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                 var remainingRetries = 3
                 do {
                     refreshAgain = false
-                    val snapshot = call { competition(id) }
+                    val snapshot = call { competitionRepository.competition(it, id) }
                     if (refreshGeneration != generation || credential != session ||
                         !foreground || !viewingCompetition()) return@launch
                     if (snapshot.revision >= wantedRevision) {
@@ -281,7 +297,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                     break
                 }
                 try {
-                    competitionEvents(id, session.token).collect { event ->
+                    competitionRepository.events(session.token, id).collect { event ->
                         if (activeSubscription !== subscription) return@collect
                         when (event) {
                             CompetitionEvent.Ready -> {
@@ -328,7 +344,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     fun addCompetitionGame(setup: CompetitionGameSetup) = runRequest {
         val current = competition ?: return@runRequest
         val added = try {
-            call { addCompetitionGame(current.summary.id, setup) }
+            call { competitionRepository.addCompetitionGame(it, current.summary.id, setup) }
         } catch (error: ApiFailure) {
             if (error.status == 409) {
                 requestCompetitionRefresh()
@@ -366,7 +382,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         savedCompetition.savingPoint = true
         unconfirmedPoints = unconfirmedPoints + (gameId to action)
         try {
-            val saved = call { awardPoint(current.summary.id, gameId, action) }
+            val saved = call { competitionRepository.awardPoint(it, current.summary.id, gameId, action) }
             refreshAfterWrite(current.summary.id, saved)
             unconfirmedPoints = unconfirmedPoints - gameId
         } catch (error: ApiFailure) {
@@ -385,7 +401,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         val source = competitionGame ?: return@runRequest
         if (!current.summary.isOpen || source.status != CompetitionGameStatus.Finished) return@runRequest
         val created = try {
-            call { rematch(current.summary.id, source.id) }
+            call { competitionRepository.rematch(it, current.summary.id, source.id) }
         } catch (error: ApiFailure) {
             if (error.status == 409) requestCompetitionRefresh()
             throw error
@@ -399,7 +415,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
         val game = competitionGame ?: return@runRequest
         if (!current.summary.isOpen || game.status != CompetitionGameStatus.InProgress) return@runRequest
         try {
-            val saved = call { abandonGame(current.summary.id, game.id) }
+            val saved = call { competitionRepository.abandonGame(it, current.summary.id, game.id) }
             refreshAfterWrite(current.summary.id, saved)
             unconfirmedPoints = unconfirmedPoints - game.id
         } catch (error: ApiFailure) {
@@ -417,7 +433,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
                 ?.use { it.readLimited(5 * 1024 * 1024) }
                 ?: throw ApiFailure(400, "INVALID_AVATAR", "Could not open this photo.")
         }
-        val saved = call { saveAvatar(photo) }
+        val saved = call { playerRepository.saveAvatar(it, photo) }
         account = account?.copy(player = saved)
         players = players?.map { if (it.id == saved.id) saved else it }
     }
@@ -425,10 +441,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
     suspend fun avatar(path: String): Bitmap? {
         avatarCache.get(path)?.let { return it }
         return try {
-            call {
-                val image = avatar(path)
-                BitmapFactory.decodeByteArray(image, 0, image.size)
-            }?.also { avatarCache.put(path, it) }
+            call { playerRepository.avatar(it, path) }?.also { avatarCache.put(path, it) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -438,26 +451,26 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
 
     fun endCompetition() = runRequest {
         val id = competition?.summary?.id ?: return@runRequest
-        savedCompetition.applyEnd(call { endCompetition(id) })
+        savedCompetition.applyEnd(call { competitionRepository.endCompetition(it, id) })
         stopCompetitionRefresh()
     }
 
     private suspend fun loadCompetitions() {
-        competitions = call { competitions() }
-        players = call { players() }
+        competitions = call { competitionRepository.competitions(it) }
+        players = call { playerRepository.players(it) }
         loadFriendships()
     }
 
     private suspend fun loadFriendships() {
-        friendships = call { friendships() }.associate { it.playerId to it.status }
+        friendships = call { playerRepository.friendships(it) }.associate { it.playerId to it.status }
     }
 
-    private suspend fun <T> call(operation: PingPongApi.() -> T): T {
+    private suspend fun <T> call(operation: suspend (String) -> T): T {
         val saved = credential
         if (saved == null || saved.isExpired()) {
             throw ApiFailure(401, null, "Sign in again to continue.")
         }
-        val result = withContext(Dispatchers.IO) { PingPongApi(saved.token).operation() }
+        val result = operation(saved.token)
         if (credential != saved) throw CancellationException("The account session changed")
         return result
     }
@@ -474,7 +487,7 @@ internal class PingPongModel(application: Application) : AndroidViewModel(applic
             stopCompetitionRefresh()
             page = Page.Competitions
             message = "Sign in again to continue."
-            withContext(Dispatchers.IO + NonCancellable) { store.clear() }
+            withContext(NonCancellable) { sessionRepository.clearCredential() }
         } else if (error is ApiFailure && error.code == "REGISTRATION_REQUIRED") {
             account = account?.copy(player = null)
             players = null

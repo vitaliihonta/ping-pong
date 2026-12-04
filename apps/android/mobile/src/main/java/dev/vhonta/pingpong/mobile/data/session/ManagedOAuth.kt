@@ -1,7 +1,9 @@
-package dev.vhonta.pingpong.mobile
+package dev.vhonta.pingpong.mobile.data.session
 
 import android.net.Uri
 import android.util.Base64
+import dev.vhonta.pingpong.mobile.data.network.apiOrigin
+import dev.vhonta.pingpong.mobile.data.network.requestJson
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest

@@ -1,8 +1,12 @@
-package dev.vhonta.pingpong.mobile
+package dev.vhonta.pingpong.mobile.ui.competitions
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.vhonta.pingpong.mobile.data.competitions.Competition
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
+import dev.vhonta.pingpong.mobile.data.competitions.PointAction
 
 internal class CompetitionState {
     var detail by mutableStateOf<Competition?>(null)

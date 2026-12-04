@@ -15,7 +15,7 @@
 
 ## 3. Android phone and Wear OS
 
-- [ ] 3.1 Move phone code into app, UI, and data packages. Split player and competition clients from shared transport, keep OAuth and event streaming in dedicated files, and expose data through repositories. Verify the phone build, Activity launch, OAuth callback route, and API error handling.
+- [x] 3.1 Move phone code into app, UI, and data packages. Split player and competition clients from shared transport, keep OAuth and event streaming in dedicated files, and expose data through repositories. Verify the phone build, Activity launch, OAuth callback route, and API error handling.
 - [ ] 3.2 Extract session and directory state from `PingPongModel`. Verify account restoration, registration, directory and friendship updates, avatar replacement, and clearing account-scoped state on sign-in expiry.
 - [ ] 3.3 Extract the competition state holder shared by detail and scoreboard, and connect it to screen actions and lifecycle through the app shell. On the phone verify navigation during requests, foreground and reconnect reconciliation, a lost point response retried with the same action ID, and preservation of the active game and saved score.
 - [ ] 3.4 Write `apps/android/AGENTS.md` with a phone example that traces an action from Compose to a state holder and repository. Verify direct Gradle commands from `apps/android` with `./gradlew :mobile:assembleDebug :mobile:lintDebug :wear:assembleDebug` and check generated theme paths using the root token check.

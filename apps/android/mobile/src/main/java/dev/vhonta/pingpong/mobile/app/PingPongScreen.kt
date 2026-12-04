@@ -1,9 +1,6 @@
-package dev.vhonta.pingpong.mobile
+package dev.vhonta.pingpong.mobile.app
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,18 +15,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,10 +37,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import dev.vhonta.pingpong.mobile.R
+import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionDetailScreen
+import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionScoreboard
+import dev.vhonta.pingpong.mobile.ui.competitions.Competitions
+import dev.vhonta.pingpong.mobile.ui.players.Directory
+import dev.vhonta.pingpong.mobile.ui.session.Registration
+import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
 
 @Composable
 internal fun PingPongScreen(model: PingPongModel) {
@@ -139,73 +135,3 @@ private fun PhoneNavigation(model: PingPongModel) {
         }
     }
 }
-
-@Composable
-private fun Registration(email: String, busy: Boolean, register: (String) -> Unit) {
-    var name by rememberSaveable(email) { mutableStateOf("") }
-    Text("Register as a player", style = MaterialTheme.typography.titleLarge)
-    OutlinedTextField(
-        value = email, onValueChange = {}, readOnly = true, label = { Text("Verified email") },
-        singleLine = true, modifier = Modifier.fillMaxWidth(),
-    )
-    OutlinedTextField(
-        value = name, onValueChange = { name = it }, label = { Text("Display name") },
-        singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !busy,
-    )
-    Button(onClick = { register(name) }, enabled = !busy && name.isNotBlank()) { Text("Register") }
-}
-
-@Composable
-private fun Directory(model: PingPongModel, profile: Player) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) model.saveAvatar(uri)
-    }
-    Text("Players", style = MaterialTheme.typography.titleLarge)
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlayerAvatar(model, profile, 44.dp)
-                Text(profile.displayName, style = MaterialTheme.typography.titleMedium)
-            }
-            Button(
-                enabled = !model.busy,
-                onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            ) { Text("Choose profile photo") }
-            if (profile.avatarUrl != null) {
-                OutlinedButton(onClick = { model.saveAvatar(null) }, enabled = !model.busy) { Text("Remove photo") }
-            }
-        }
-    }
-    OutlinedButton(
-        onClick = { model.show(PingPongModel.Page.Players) },
-        enabled = !model.busy,
-    ) { Text("Refresh players") }
-    model.players?.forEach { player ->
-        Card(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlayerAvatar(model, player)
-                Text(player.displayName, Modifier.weight(1f))
-                val friendships = model.friendships
-                if (friendships != null && player.id != profile.id) {
-                    when (friendships[player.id]) {
-                        FriendshipStatus.Friends -> Text("Friends", style = MaterialTheme.typography.bodySmall)
-                        FriendshipStatus.Outgoing -> Text("Request sent", style = MaterialTheme.typography.bodySmall)
-                        FriendshipStatus.Incoming -> TextButton(
-                            onClick = { model.updateFriendship(player.id, accept = true) },
-                            enabled = !model.busy,
-                        ) { Text("Accept request") }
-                        null -> TextButton(
-                            onClick = { model.updateFriendship(player.id, accept = false) },
-                            enabled = !model.busy,
-                        ) { Text("Add friend") }
-                    }
-                }
-            }
-        }
-    }
-}
-
-internal fun formatTime(value: String): String = runCatching {
-    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault())
-        .format(Instant.parse(value))
-}.getOrDefault(value)

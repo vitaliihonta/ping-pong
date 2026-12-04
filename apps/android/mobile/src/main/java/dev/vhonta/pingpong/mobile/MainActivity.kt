@@ -6,6 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
+import dev.vhonta.pingpong.mobile.app.PingPongModel
+import dev.vhonta.pingpong.mobile.app.PingPongScreen
+import dev.vhonta.pingpong.mobile.data.session.ManagedOAuth
+import dev.vhonta.pingpong.mobile.ui.theme.UchihaTheme
 
 class MainActivity : ComponentActivity() {
     private val redirectUri by lazy { "$packageName:/oauth/callback" }
