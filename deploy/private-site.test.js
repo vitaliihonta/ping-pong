@@ -2,96 +2,24 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fetchPrivateSite } from "./private-site.js";
 
-const owner = "owner@example.com";
-const tester = "tester@example.com";
-const forgedIdentity = { "X-Ping-Pong-Verified-Email": owner };
-const accessFor = (email) => ({
-  access: { getIdentity: async () => ({ email }) },
-});
-
-test("dashboard, assets, and API require a Cloudflare Access email identity", async () => {
-  for (const path of ["/", "/assets/dashboard.js", "/api/health"]) {
-    const request = new Request(`https://ping-pong.example.com${path}`, {
-      headers: {
-        "Cf-Access-Jwt-Assertion": "untrusted-header",
-        ...forgedIdentity,
-      },
-    });
-    for (const context of [{}, accessFor(undefined), accessFor("  ")]) {
-      const response = await fetchPrivateSite(request, {}, context);
-      assert.equal(response.status, 403);
-      assert.equal(response.headers.get("Cache-Control"), "no-store");
-    }
-  }
-});
-
-for (const email of [owner, tester]) {
-  test(`requests from ${email} reach the container with verified identity`, async () => {
-    const request = new Request("https://ping-pong.example.com/api/health", {
-      headers: {
-        "Cf-Access-Jwt-Assertion": "assertion",
-        Cookie: "CF_Authorization=session",
-        Authorization: "Bearer cloudflare-token",
-        "X-Ping-Pong-Verified-Email": "forged@example.com",
-        "X-Ping-Pong-Require-App-Session": "1",
-      },
-    });
-    const response = await fetchPrivateSite(
-      request,
-      {
-        PING_PONG: {
-          getByName(name) {
-            assert.equal(name, "app");
-            return {
-              async fetch(forwarded) {
-                assert.equal(forwarded.url, request.url);
-                assert.equal(
-                  forwarded.headers.has("Cf-Access-Jwt-Assertion"),
-                  false,
-                );
-                assert.equal(forwarded.headers.has("Cookie"), false);
-                assert.equal(forwarded.headers.has("Authorization"), false);
-                assert.equal(
-                  forwarded.headers.has("X-Ping-Pong-Require-App-Session"),
-                  false,
-                );
-                assert.equal(
-                  forwarded.headers.get("X-Ping-Pong-Verified-Email"),
-                  email,
-                );
-                return Response.json({ status: "ok" });
-              },
-            };
-          },
-        },
-      },
-      accessFor(email.toUpperCase()),
-    );
-
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
-    assert.deepEqual(await response.json(), { status: "ok" });
-  });
-}
-
 test("browser API writes require a matching origin and native bearer writes can omit it", async () => {
   const origin = "https://ping-pong.example.com";
   for (const [headers, expected] of [
-    [{ Cookie: "CF_Authorization=session", Origin: origin }, 200],
-    [{ Cookie: "CF_Authorization=session" }, 403],
+    [{ Cookie: "__Host-ping-pong-access=session", Origin: origin }, 200],
+    [{ Cookie: "__Host-ping-pong-access=session" }, 403],
     [
       {
-        Cookie: "CF_Authorization=session",
+        Cookie: "__Host-ping-pong-access=session",
         Origin: "https://other.example.com",
       },
       403,
     ],
-    [{ Authorization: "Bearer cloudflare-token" }, 200],
+    [{ Authorization: "Bearer app-token" }, 200],
   ]) {
     const response = await fetchPrivateSite(
       new Request(`${origin}/api/players`, { method: "POST", headers }),
       { PING_PONG: { getByName: () => ({ fetch: () => Response.json({}) }) } },
-      accessFor(owner),
+      {},
     );
     assert.equal(response.status, expected);
     if (expected === 403)
@@ -99,24 +27,36 @@ test("browser API writes require a matching origin and native bearer writes can 
   }
 });
 
-test("live subscriptions check Access, registration, and competition scope before creating a stream", async () => {
+test("live subscriptions check app sessions and competition scope before creating a stream", async () => {
   const host = "https://ping-pong.example.com";
   const competitionId = "634a0ccc-eb77-46f6-b114-aa6399d18611";
   const target = `${host}/api/competitions/${competitionId}/events`;
   const relayRequests = [];
   let subscribed = 0;
   let containerStatus = 403;
+  let authorizedUntil = Math.floor(Date.now() / 1000) + 60;
   const env = {
     PING_PONG: {
       getByName: () => ({
         fetch(forwarded) {
           assert.equal(forwarded.url, target.slice(0, -"/events".length));
           assert.equal(
-            forwarded.headers.get("X-Ping-Pong-Verified-Email"),
-            tester,
+            forwarded.headers.has("X-Ping-Pong-Verified-Email"),
+            false,
           );
-          assert.equal(forwarded.headers.has("Authorization"), false);
-          return Response.json({}, { status: containerStatus });
+          assert.equal(
+            forwarded.headers.get("X-Ping-Pong-Require-App-Session"),
+            "1",
+          );
+          return Response.json(
+            {},
+            {
+              status: containerStatus,
+              headers: {
+                "X-Ping-Pong-Authorized-Until": String(authorizedUntil),
+              },
+            },
+          );
         },
       }),
     },
@@ -141,11 +81,7 @@ test("live subscriptions check Access, registration, and competition scope befor
     403,
   );
   const connect = (headers = {}, options = {}) =>
-    fetchPrivateSite(
-      new Request(target, { headers, ...options }),
-      env,
-      accessFor(tester),
-    );
+    fetchPrivateSite(new Request(target, { headers, ...options }), env, {});
   assert.equal((await connect()).status, 403);
   containerStatus = 404;
   assert.equal((await connect()).status, 404);
@@ -157,7 +93,7 @@ test("live subscriptions check Access, registration, and competition scope befor
   );
   assert.equal((await connect({ "Sec-Fetch-Site": "cross-site" })).status, 403);
   assert.equal((await connect({}, { method: "POST" })).status, 405);
-  const stream = await connect({ Authorization: "Bearer cloudflare-token" });
+  const stream = await connect({ Authorization: "Bearer app-token" });
   assert.equal(stream.status, 200);
   assert.equal(
     stream.headers.get("Cache-Control"),
@@ -165,29 +101,21 @@ test("live subscriptions check Access, registration, and competition scope befor
   );
   assert.match(await stream.text(), /event: ready/);
   const browser = await connect({
-    Cookie: "CF_Authorization=session",
+    Cookie: "__Host-ping-pong-access=session",
     "Sec-Fetch-Site": "same-origin",
   });
   assert.equal(browser.status, 200);
   await browser.body.cancel();
-  const assertion = (exp) =>
-    `header.${Buffer.from(JSON.stringify({ email: tester, exp })).toString("base64url")}.signature`;
-  const expiry = Math.floor(Date.now() / 1000) + 60;
-  const nearExpiry = await connect({
-    "Cf-Access-Jwt-Assertion": assertion(expiry),
-  });
-  assert.equal(nearExpiry.status, 200);
   assert.equal(
     relayRequests.at(-1).searchParams.get("expires"),
-    String(expiry),
+    String(authorizedUntil),
   );
-  await nearExpiry.body.cancel();
+  authorizedUntil -= 120;
   assert.equal(
-    (await connect({ "Cf-Access-Jwt-Assertion": assertion(expiry - 120) }))
-      .status,
+    (await connect({ Authorization: "Bearer app-token" })).status,
     403,
   );
-  assert.equal(subscribed, 3);
+  assert.equal(subscribed, 2);
 });
 
 test("only successful private mutation responses can publish revisions", async (t) => {
@@ -229,7 +157,6 @@ test("only successful private mutation responses can publish revisions", async (
     },
   };
   const ctx = {
-    ...accessFor(tester),
     waitUntil: (task) => background.push(task),
   };
   const send = (path = `/api/competitions/${id}/end`, method = "POST") =>

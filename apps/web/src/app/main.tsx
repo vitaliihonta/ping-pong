@@ -17,8 +17,6 @@ import { PlayersPage } from "@/pages/players";
 import { Registration } from "@/pages/registration";
 import { ApiError } from "@/shared/api/request";
 import {
-  appSessionsEnabled,
-  initializeWebSessions,
   signOutKey,
   signOutWeb,
   startWebSignIn,
@@ -45,20 +43,6 @@ function App() {
       </Suspense>
     );
   }
-  return <ConfiguredApp />;
-}
-
-function ConfiguredApp() {
-  const config = useQuery({
-    queryKey: ["session-config"],
-    queryFn: ({ signal }) => initializeWebSessions(signal),
-    staleTime: Infinity,
-  });
-  if (config.isPending) return <Loading>Loading sign-in…</Loading>;
-  if (config.error)
-    return (
-      <RequestError error={config.error} retry={() => void config.refetch()} />
-    );
   return <ProductApp />;
 }
 
@@ -70,7 +54,6 @@ function ProductApp() {
   const me = useQuery({ ...currentPlayerQuery, enabled: !signedOut });
   const registered = Boolean(me.data?.player) && !me.isError;
   useEffect(() => {
-    if (!appSessionsEnabled()) return;
     if (webSignOutPending()) {
       setSigningOut(true);
       void signOutWeb()
@@ -97,9 +80,7 @@ function ProductApp() {
     setSignedOut(true);
     setSigningOut(true);
     const revoke = signOutWeb();
-    client.removeQueries({
-      predicate: (query) => query.queryKey[0] !== "session-config",
-    });
+    client.clear();
     setSignOutError(undefined);
     void revoke
       .catch((error: unknown) => {
@@ -112,10 +93,7 @@ function ProductApp() {
       .finally(() => setSigningOut(false));
   }
 
-  if (
-    appSessionsEnabled() &&
-    (signedOut || (me.error instanceof ApiError && me.error.status === 401))
-  ) {
+  if (signedOut || (me.error instanceof ApiError && me.error.status === 401)) {
     return (
       <main className="panel mx-auto my-6 max-w-md space-y-3">
         <h1 className="text-xl font-bold">Ping Pong</h1>
@@ -149,7 +127,7 @@ function ProductApp() {
           Ping Pong
         </NavLink>
         {registered && <MobileNavigation />}
-        {registered && appSessionsEnabled() && (
+        {registered && (
           <button
             type="button"
             className="min-h-11 rounded-md border px-3"

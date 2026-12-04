@@ -34,20 +34,18 @@ Cloudflare container intercept, so its `/api/db/health` reports unavailable.
 
 ## Private Cloudflare deployment
 
-The Worker serves as the entry point for the dashboard and API. It forwards
-requests to one NestJS container after Cloudflare Access authenticates the
-request and provides a verified email. The container sleeps after five idle
-minutes. The first deployment can serve the dashboard and NestJS health API
-before NestJS can connect to D1.
+The Worker serves the dashboard and routes protected API requests to one
+NestJS container. Cloudflare Access verifies identity during sign-in, and
+Ping Pong authenticates subsequent API requests. The container sleeps after
+five idle minutes.
 
 1. Enable Workers Paid and Cloudflare Zero Trust in the target Cloudflare
    account. Start Docker and authenticate a current Wrangler CLI.
-2. Deploy from the project root with `npx wrangler@4.170.0 deploy`. The app
-   denies requests until they arrive with an Access email identity.
-3. Find the Worker hostname in **Domains**. In **Zero Trust → Access controls →
-   Applications**, configure the Access application for that hostname. Use an
-   Allow policy with both exact email addresses and remove broader allow or
-   bypass policies. Keep preview URLs disabled.
+2. Set up the sign-in routes and secrets below. Apply the required D1 schema,
+   then deploy from the project root with `npx wrangler@4.170.0 deploy`.
+3. Use an Access Allow policy with the approved email addresses. Keep preview
+   URLs disabled. The dashboard can load before sign-in. Protected APIs check
+   for a valid Ping Pong session.
 4. In separate private browser sessions, verify that each approved email can
    sign in and the dashboard reports **API connected**. Confirm that an email
    outside the Access policy is denied.
@@ -55,7 +53,7 @@ before NestJS can connect to D1.
 ### Verify Android Managed OAuth in staging
 
 In **Zero Trust → Access controls → Applications**, edit the self-hosted
-application that covers the staging Worker hostname and its API. Under
+application that covers the sign-in paths on the staging Worker hostname. Under
 **Advanced settings**, enable **Managed OAuth** and add the Android client's
 exact redirect URI `dev.vhonta.pingpong:/oauth/callback` under **Allowed
 redirect URIs** when configuring dynamic client registration. Save the application. This is a Cloudflare policy change
@@ -75,49 +73,48 @@ matches the staging hostname.
 
 For the phone check, sign in through the Android system browser using the
 authorization code flow with S256 PKCE and the staging API resource indicator.
-Confirm the returned bearer credential can call `/api/health`. Verify the
-Worker sees the same Access email for that account in Android and Safari, and
-that missing and expired credentials are denied. Keep tester emails and tokens
-out of the repository.
+Confirm the Android app exchanges the Access credential at
+`/api/session/access` and uses the returned Ping Pong access token for
+`/api/health`. Verify that the account resolves to the same player profile in
+Android and Safari, and that missing and expired credentials are denied. Keep
+tester emails and tokens out of the repository.
 
 The staging Android debug APK completed browser sign-in and reached the API
 on a physical phone during the trial. The staged API returned an OAuth
 challenge when called without a token. The trial owner confirmed the staging authentication checks.
 
-### Stage Ping Pong application sessions
+### Configure Ping Pong application sessions
 
-Use a separate HTTPS origin for application-session testing. Give the staging
-Worker a staging D1 database and private avatar bucket. Keep the existing
-origin and its Access application available for legacy clients.
-
-1. Route the staging hostname to the Worker. Set `APPLICATION_SESSION_ORIGIN`
-   to its exact HTTPS origin without a trailing slash. Scope the staging
-   Cloudflare Access application to `/auth/access` and `/api/session/access`,
+1. Route the HTTPS hostname to the Worker. Scope the Cloudflare Access
+   application to `/auth/access` and `/api/session/access`,
    retain the approved-tester policy, and set
    `APPLICATION_SESSION_ACCESS_AUD` to that application's audience. Enable
    Managed OAuth for the Android callback and confirm that discovery and token
-   exchange work for the resource `https://<staging-host>/api/session/access`.
+   exchange work for the resource `https://<hostname>/api/session/access`.
+   When migrating from hostname-wide Access, deploy and verify the Ping Pong
+   session guard before narrowing Access to the sign-in paths.
 2. Set Worker secrets `APPLICATION_SESSION_KEY_ID`,
    `APPLICATION_SESSION_KEYS`, and `APPLICATION_SESSION_RECOVERY_KEY`. The
    signing key value is a JSON object mapping key IDs to base64url-encoded
    random keys of at least 32 bytes. Use an independent base64url-encoded
-   32-byte recovery key. Restart the staging container when changing its
+   32-byte recovery key. Restart the container when changing its
    environment. Retain the previous signing key during rotation for the
    lifetime of outstanding access JWTs.
-3. Verify the staging `DB` binding and apply migrations `0008`–`0010`
-   there before deploying. Open the staging web app and confirm that it
+3. Verify the target `DB` binding and apply pending migrations
+   before deploying. Open the web app and confirm that it
    shows Sign in, the bootstrap denies an unapproved account, and a signed-in
-   player can open `/api/db/health`. Check that the legacy origin still
-   uses its existing Access login.
+   player can open `/api/db/health`. Confirm that signed-out API and
+   competition-stream requests are denied.
 4. From `apps/android`, build with
-   `./gradlew -PpingPongApplicationSessionOrigin=https://<staging-host> :mobile:assembleDebug :wear:assembleDebug`.
+   `./gradlew :mobile:assembleDebug :wear:assembleDebug`. Pass
+   `-PpingPongApiOrigin=https://<hostname>` to test an alternate deployment.
    After installing on the phone and paired watch, verify new and existing
    accounts, restart recovery, renewal after Access expires, live game
    reconnection, and sign-out on one device while another stays signed in.
    Repeat browser checks on desktop and Safari on iPhone.
 
-To roll back the client rollout, use the existing Access origin and Android
-build while keeping the additive D1 migrations in place.
+For a rollback to legacy authentication, restore hostname-wide Access before
+rolling back the Worker and Android build. Keep the additive D1 migrations.
 
 ### Configure D1 for the container
 

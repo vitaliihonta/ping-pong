@@ -12,15 +12,14 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        val sessionOrigin = providers.gradleProperty("pingPongApplicationSessionOrigin").orElse("").get()
-        if (sessionOrigin.isNotEmpty()) {
-            val origin = URI(sessionOrigin)
-            require(origin.scheme == "https" && origin.host != null && origin.rawUserInfo == null &&
-                origin.rawPath.isEmpty() && origin.rawQuery == null && origin.rawFragment == null) {
-                "pingPongApplicationSessionOrigin must be an HTTPS origin without a trailing slash."
-            }
+        val apiOrigin = providers.gradleProperty("pingPongApiOrigin")
+            .orElse("https://ping-pong.vhonta.workers.dev").get()
+        val origin = URI(apiOrigin)
+        require(origin.scheme == "https" && origin.host != null && origin.rawUserInfo == null &&
+            origin.rawPath.isEmpty() && origin.rawQuery == null && origin.rawFragment == null) {
+            "pingPongApiOrigin must be an HTTPS origin without a trailing slash."
         }
-        buildConfigField("String", "APPLICATION_SESSION_ORIGIN", "\"$sessionOrigin\"")
+        buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
         applicationId = "dev.vhonta.pingpong"
         minSdk = 26
         targetSdk = 36

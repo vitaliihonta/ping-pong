@@ -3,7 +3,6 @@ package dev.vhonta.pingpong.mobile.data.session
 import android.net.Uri
 import android.util.Base64
 import dev.vhonta.pingpong.mobile.data.network.apiOrigin
-import dev.vhonta.pingpong.mobile.data.network.applicationSessions
 import dev.vhonta.pingpong.mobile.data.network.requestJson
 import org.json.JSONArray
 import org.json.JSONObject
@@ -11,7 +10,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 internal class ManagedOAuth(private val redirectUri: String) {
-    private val resource = "$apiOrigin/api/" + if (applicationSessions) "session/access" else "health"
+    private val resource = "$apiOrigin/api/session/access"
     private val random = SecureRandom()
 
     data class Pending(
@@ -53,7 +52,7 @@ internal class ManagedOAuth(private val redirectUri: String) {
         return authorization to pending
     }
 
-    fun exchange(code: String, pending: Pending): Credential {
+    fun exchange(code: String, pending: Pending): String {
         val form = Uri.Builder()
             .appendQueryParameter("grant_type", "authorization_code")
             .appendQueryParameter("code", code)
@@ -63,11 +62,7 @@ internal class ManagedOAuth(private val redirectUri: String) {
             .appendQueryParameter("resource", resource)
             .build().encodedQuery.orEmpty()
         val token = requestJson(pending.tokenEndpoint, "application/x-www-form-urlencoded", form)
-        val lifetime = token.optLong("expires_in", -1)
-        return Credential(
-            token.getString("access_token").also { check(it.isNotBlank()) },
-            if (lifetime in 0..Int.MAX_VALUE.toLong()) System.currentTimeMillis() + lifetime * 1000 else null,
-        )
+        return token.getString("access_token").also { check(it.isNotBlank()) }
     }
 
     private fun randomValue(): String = encode(ByteArray(32).also(random::nextBytes))

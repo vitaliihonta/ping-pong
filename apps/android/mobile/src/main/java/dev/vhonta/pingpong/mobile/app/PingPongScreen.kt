@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.vhonta.pingpong.mobile.R
-import dev.vhonta.pingpong.mobile.data.network.applicationSessions
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionDetailScreen
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionScoreboard
 import dev.vhonta.pingpong.mobile.ui.competitions.Competitions
@@ -142,15 +141,13 @@ private fun PhoneNavigation(model: PingPongViewModel) {
                     model.show(PingPongViewModel.Page.Competitions)
                 },
             )
-            if (applicationSessions) {
-                DropdownMenuItem(
-                    text = { Text("Sign out") },
-                    onClick = {
-                        expanded = false
-                        model.signOut()
-                    },
-                )
-            }
+            DropdownMenuItem(
+                text = { Text("Sign out") },
+                onClick = {
+                    expanded = false
+                    model.signOut()
+                },
+            )
             DropdownMenuItem(
                 text = { Text("Players") },
                 onClick = {

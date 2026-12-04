@@ -94,7 +94,13 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
           getByName: () => ({
             fetch(forwarded) {
               const [, , , competitionId] = new URL(forwarded.url).pathname.split("/");
-              if (forwarded.method === "GET") return Response.json({ id: competitionId });
+              if (forwarded.headers.get("Authorization") !== "Bearer test-session" ||
+                  forwarded.headers.get("X-Ping-Pong-Require-App-Session") !== "1") {
+                return new Response(null, {status: 401});
+              }
+              if (forwarded.method === "GET") return Response.json({ id: competitionId }, {headers: {
+                "X-Ping-Pong-Authorized-Until": String(Math.floor(Date.now() / 1000) + 60),
+              }});
               return Response.json({ saved: true }, {headers: {
                 "X-Ping-Pong-Competition-Id": competitionId,
                 "X-Ping-Pong-Competition-Revision": "9",
@@ -106,7 +112,6 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
           PING_PONG,
           COMPETITION_EVENTS: env.COMPETITION_EVENTS,
         }, {
-          access: { getIdentity: () => ({ email: "tester@example.com" }) },
           waitUntil: (task) => ctx.waitUntil(task),
         });
       }
@@ -138,7 +143,9 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
   const paths = ids.map((id) => `http://localhost/api/competitions/${id}`);
   const viewers = await Promise.all(
     [paths[0], paths[1], paths[0]].map(async (path) => {
-      const stream = await local.dispatchFetch(`${path}/events`);
+      const stream = await local.dispatchFetch(`${path}/events`, {
+        headers: { Authorization: "Bearer test-session" },
+      });
       assert.equal(stream.status, 200);
       return stream.body.getReader();
     }),
@@ -150,6 +157,7 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
       assert.match(await read(viewer), /event: ready/);
     const response = await local.dispatchFetch(`${paths[0]}/end`, {
       method: "POST",
+      headers: { Authorization: "Bearer test-session" },
     });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { saved: true });

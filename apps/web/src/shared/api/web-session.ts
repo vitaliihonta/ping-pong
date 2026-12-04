@@ -1,38 +1,13 @@
 const renewalKey = "ping-pong-renewal";
 export const signOutKey = "ping-pong-signed-out";
-let enabled = false;
 let pending: Promise<Response | undefined> | undefined;
 
-export async function initializeWebSessions(signal: AbortSignal) {
-  const response = await fetch("/api/session/config", {
-    signal,
-    redirect: "manual",
-  });
-  if (
-    response.ok &&
-    response.headers.get("content-type")?.includes("application/json")
-  ) {
-    enabled = (await response.json()).enabled === true;
-  } else if (
-    response.status !== 404 &&
-    response.ok === false &&
-    response.type !== "opaqueredirect"
-  ) {
-    throw new Error("Could not check sign-in. Try again.");
-  }
-  return enabled;
-}
-
-export function appSessionsEnabled() {
-  return enabled;
-}
-
 export function webSignedOut() {
-  return enabled && localStorage.getItem(signOutKey) !== null;
+  return localStorage.getItem(signOutKey) !== null;
 }
 
 export function webSignOutPending() {
-  return enabled && localStorage.getItem(signOutKey) === "pending";
+  return localStorage.getItem(signOutKey) === "pending";
 }
 
 function serialized<T>(task: () => Promise<T>): Promise<T> {

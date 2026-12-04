@@ -75,15 +75,10 @@ internal class SessionState(
     }
 
     suspend fun register(name: String): Boolean {
-        val email = account?.email ?: return false
-        val saved = credential
-        if (saved?.registration == true) {
-            credential = repository.register(saved, name.trim())
-            generation++
-            readProfile()
-        } else {
-            account = authenticated { players.register(it, email, name.trim()) }
-        }
+        val saved = credential?.takeIf { it.registration } ?: return false
+        credential = repository.register(saved, name.trim())
+        generation++
+        readProfile()
         return true
     }
 

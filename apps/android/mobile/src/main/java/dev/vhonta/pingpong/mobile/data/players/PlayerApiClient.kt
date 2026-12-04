@@ -15,12 +15,6 @@ internal class PlayerApiClient(private val token: String) {
         else Account(profile.getString("email"), profile.toPlayer())
     }
 
-    fun register(email: String, name: String): Account {
-        val body = JSONObject().put("email", email).put("displayName", name)
-        val profile = request("players", body).getJSONObject("player")
-        return Account(profile.getString("email"), profile.toPlayer())
-    }
-
     fun players(): List<Player> = request("players").getJSONArray("players").objects { it.toPlayer() }
 
     fun friendships(): List<Relationship> =

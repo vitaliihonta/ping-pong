@@ -20,17 +20,6 @@ const mutationPath = new RegExp(
 
 export async function fetchPrivateSite(request, env, ctx) {
   const url = new URL(request.url);
-  const appMode = url.origin === env.APPLICATION_SESSION_ORIGIN;
-  const identity = appMode ? undefined : await ctx.access?.getIdentity();
-  const email = identity?.email?.trim().toLowerCase();
-
-  if (!appMode && !email) {
-    return new Response("Access required", {
-      status: 403,
-      headers: { "Cache-Control": "no-store" },
-    });
-  }
-
   const origin = request.headers.get("Origin");
   if (
     request.method === "POST" &&
@@ -48,44 +37,26 @@ export async function fetchPrivateSite(request, env, ctx) {
   }
 
   const forward = (source, options) => forwardToContainer(source, env, options);
-  if (appMode) {
-    const session = await fetchApplicationSessionRoute(
-      request,
-      env,
-      ctx,
-      forward,
-    );
-    if (session) return privateResponse(session);
-    const route = applicationRouteAllowed(url.pathname, request.method);
-    if (!route) return privateResponse(new Response(null, { status: 404 }));
-    if (route === "shell") return privateResponse(await forward(request, {}));
-  } else if (
-    url.pathname === "/api/session/config" &&
-    request.method === "GET"
-  ) {
-    return privateResponse(Response.json({ enabled: false }));
-  } else if (
-    url.pathname === "/api/session" ||
-    url.pathname.startsWith("/api/session/")
-  ) {
-    return privateResponse(new Response(null, { status: 404 }));
-  }
-  const credentials = appMode
-    ? { appMode, authorization: applicationAuthorization(request) }
-    : { email };
+  const session = await fetchApplicationSessionRoute(
+    request,
+    env,
+    ctx,
+    forward,
+  );
+  if (session) return privateResponse(session);
+  const route = applicationRouteAllowed(url.pathname, request.method);
+  if (!route) return privateResponse(new Response(null, { status: 404 }));
+  if (route === "shell") return privateResponse(await forward(request, {}));
+  const credentials = {
+    protectedRoute: true,
+    authorization: applicationAuthorization(request),
+  };
 
   if (
     url.pathname.startsWith("/api/competitions/") &&
     /\/events\/?$/.test(url.pathname)
   ) {
-    return subscribe(
-      request,
-      env,
-      credentials,
-      appMode ? undefined : accessExpiry(request, email),
-      url,
-      origin,
-    );
+    return subscribe(request, env, credentials, url, origin);
   }
 
   const response = await forward(request, credentials);
@@ -115,31 +86,7 @@ export async function fetchPrivateSite(request, env, ctx) {
   return privateResponse(response);
 }
 
-// Access has already authenticated this invocation. Its assertion can only
-// shorten the stream lease. It never grants access or travels to the relay.
-function accessExpiry(request, email) {
-  const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
-  const parts = assertion?.split(".");
-  if (parts?.length !== 3 || parts[1].length > 32_768) return undefined;
-  try {
-    const encoded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(
-      new TextDecoder().decode(
-        Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)),
-      ),
-    );
-    if (
-      typeof payload.email !== "string" ||
-      payload.email.trim().toLowerCase() !== email
-    )
-      return undefined;
-    return Number.isSafeInteger(payload.exp) ? payload.exp : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-async function subscribe(request, env, credentials, expiresAt, url, origin) {
+async function subscribe(request, env, credentials, url, origin) {
   const competitionId = eventPath.exec(url.pathname)?.[1]?.toLowerCase();
   if (request.method !== "GET")
     return privateResponse(new Response(null, { status: 405 }));
@@ -151,12 +98,6 @@ async function subscribe(request, env, credentials, expiresAt, url, origin) {
   ) {
     return privateResponse(new Response(null, { status: 403 }));
   }
-  const lease = Number.isSafeInteger(expiresAt)
-    ? expiresAt * 1_000 - Date.now()
-    : undefined;
-  if (lease !== undefined && lease <= 0) {
-    return privateResponse(new Response(null, { status: 403 }));
-  }
   const detailUrl = new URL(`/api/competitions/${competitionId}`, url);
   const authorized = await forwardToContainer(
     new Request(detailUrl),
@@ -165,21 +106,17 @@ async function subscribe(request, env, credentials, expiresAt, url, origin) {
   );
   if (!authorized.ok) return privateResponse(authorized);
   await authorized.body?.cancel();
-  if (credentials.appMode) {
-    const value = authorized.headers.get(authorizedUntilHeader);
-    if (
-      !value ||
-      !/^\d+$/.test(value) ||
-      !Number.isSafeInteger(Number(value)) ||
-      Number(value) * 1_000 <= Date.now()
-    ) {
-      return privateResponse(new Response(null, { status: 403 }));
-    }
-    expiresAt = Number(value);
+  const expiresAt = authorized.headers.get(authorizedUntilHeader);
+  if (
+    !expiresAt ||
+    !/^\d+$/.test(expiresAt) ||
+    !Number.isSafeInteger(Number(expiresAt)) ||
+    Number(expiresAt) * 1_000 <= Date.now()
+  ) {
+    return privateResponse(new Response(null, { status: 403 }));
   }
   const relayUrl = new URL("https://competition-events.internal/subscribe");
-  if (Number.isSafeInteger(expiresAt))
-    relayUrl.searchParams.set("expires", String(expiresAt));
+  relayUrl.searchParams.set("expires", expiresAt);
   try {
     return privateResponse(
       await env.COMPETITION_EVENTS.getByName(competitionId).fetch(
@@ -221,7 +158,7 @@ function privateResponse(response) {
 function forwardToContainer(
   request,
   env,
-  { email, authorization, appMode, sessionRoute },
+  { email, authorization, protectedRoute, sessionRoute },
 ) {
   const forwarded = new Request(request);
   forwarded.headers.delete("Cf-Access-Jwt-Assertion");
@@ -235,7 +172,8 @@ function forwardToContainer(
   forwarded.headers.delete(competitionIdHeader);
   if (email) forwarded.headers.set("X-Ping-Pong-Verified-Email", email);
   if (authorization) forwarded.headers.set("Authorization", authorization);
-  if (appMode) forwarded.headers.set("X-Ping-Pong-Require-App-Session", "1");
+  if (protectedRoute)
+    forwarded.headers.set("X-Ping-Pong-Require-App-Session", "1");
   if (sessionRoute)
     forwarded.headers.set("X-Ping-Pong-Session-Route", sessionRoute);
   return env.PING_PONG.getByName("app").fetch(forwarded);

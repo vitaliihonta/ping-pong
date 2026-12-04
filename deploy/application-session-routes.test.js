@@ -13,7 +13,6 @@ function fixture() {
   let valid = true;
   let authorizedUntil = expiry;
   const env = {
-    APPLICATION_SESSION_ORIGIN: origin,
     APPLICATION_SESSION_ACCESS_AUD: audience,
     PING_PONG: {
       getByName: () => ({
@@ -79,9 +78,10 @@ function fixture() {
   };
 }
 
-test("staged application routes enforce the bootstrap boundary and hide browser tokens", async () => {
+test("application routes enforce the bootstrap boundary and hide browser tokens", async () => {
   const { request, access, forwarded } = fixture();
   assert.equal((await request("/competitions")).status, 200);
+  assert.equal((await request("/api/session/config")).status, 404);
   assert.equal((await request("/internal/query")).status, 404);
   assert.equal(
     (await request("/api/session/bootstrap", { method: "POST" })).status,
@@ -147,7 +147,7 @@ test("staged application routes enforce the bootstrap boundary and hide browser 
   );
 });
 
-test("staged API scrubs client trust headers and rejects cross-origin cookie mutations", async () => {
+test("session API scrubs client trust headers and rejects cross-origin cookie mutations", async () => {
   const { request, forwarded, subscriptions, revoke } = fixture();
   const headers = { Cookie: "__Host-ping-pong-access=access-token" };
   const denied = await request("/api/me", {

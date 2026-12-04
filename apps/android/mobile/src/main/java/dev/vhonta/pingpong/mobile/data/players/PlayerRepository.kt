@@ -7,9 +7,6 @@ import kotlinx.coroutines.withContext
 internal class PlayerRepository {
     suspend fun me(token: String) = withContext(Dispatchers.IO) { PlayerApiClient(token).me() }
 
-    suspend fun register(token: String, email: String, name: String) =
-        withContext(Dispatchers.IO) { PlayerApiClient(token).register(email, name) }
-
     suspend fun players(token: String) = withContext(Dispatchers.IO) { PlayerApiClient(token).players() }
 
     suspend fun friendships(token: String) = withContext(Dispatchers.IO) { PlayerApiClient(token).friendships() }

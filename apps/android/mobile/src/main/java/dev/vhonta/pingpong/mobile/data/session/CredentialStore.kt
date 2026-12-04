@@ -24,7 +24,7 @@ internal data class Credential(
     fun isExpired(): Boolean = expiresAt?.let { it <= System.currentTimeMillis() } ?: false
 }
 
-internal class CredentialStore(context: Context, filename: String = "access-credential") {
+internal class CredentialStore(context: Context, filename: String) {
     private val file = AtomicFile(File(context.noBackupFilesDir, filename))
     private val alias = "ping-pong-access"
 

@@ -1,8 +1,4 @@
-import {
-  appSessionsEnabled,
-  renewWebSession,
-  webSignedOut,
-} from "./web-session";
+import { renewWebSession, webSignedOut } from "./web-session";
 
 export class ApiError extends Error {
   constructor(
@@ -40,11 +36,7 @@ export async function request<T>(
   if (webSignedOut()) throw new ApiError("Sign in to continue.", 401);
   let response = await send();
 
-  if (
-    appSessionsEnabled() &&
-    !path.startsWith("session/") &&
-    response.status === 401
-  ) {
+  if (!path.startsWith("session/") && response.status === 401) {
     const rejection = await response
       .clone()
       .json()

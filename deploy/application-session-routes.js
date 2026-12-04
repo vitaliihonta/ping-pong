@@ -133,8 +133,6 @@ export async function fetchApplicationSessionRoute(request, env, ctx, forward) {
     return browserSessionResponse(await response.json(), destination);
   }
 
-  if (path === `${apiPrefix}/config` && request.method === "GET")
-    return Response.json({ enabled: true });
   const route = path.slice(apiPrefix.length + 1);
   if (
     !path.startsWith(`${apiPrefix}/`) ||

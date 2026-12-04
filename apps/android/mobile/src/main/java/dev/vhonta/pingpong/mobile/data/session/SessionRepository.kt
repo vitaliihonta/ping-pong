@@ -3,7 +3,6 @@ package dev.vhonta.pingpong.mobile.data.session
 import android.content.Context
 import dev.vhonta.pingpong.mobile.data.network.ApiFailure
 import dev.vhonta.pingpong.mobile.data.network.apiOrigin
-import dev.vhonta.pingpong.mobile.data.network.applicationSessions
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -12,10 +11,8 @@ import kotlinx.coroutines.withContext
 internal class SessionRepository(context: Context, redirectUri: String) {
     private val oauth = ManagedOAuth(redirectUri)
     private val app = ApplicationSessionClient()
-    private val store = if (applicationSessions) {
-        val fingerprint = MessageDigest.getInstance("SHA-256").digest(apiOrigin.toByteArray()).toHexString()
-        CredentialStore(context, "application-credential-$fingerprint")
-    } else CredentialStore(context)
+    private val fingerprint = MessageDigest.getInstance("SHA-256").digest(apiOrigin.toByteArray()).toHexString()
+    private val store = CredentialStore(context, "application-credential-$fingerprint")
 
     suspend fun loadCredential() = withContext(Dispatchers.IO) {
         val stored = store.load()
@@ -30,8 +27,7 @@ internal class SessionRepository(context: Context, redirectUri: String) {
     suspend fun startSignIn() = withContext(Dispatchers.IO) { oauth.start() }
 
     suspend fun finishSignIn(code: String, pending: ManagedOAuth.Pending) = withContext(Dispatchers.IO) {
-        val proof = oauth.exchange(code, pending)
-        (if (applicationSessions) app.bootstrap(proof.token) else proof).also(store::save)
+        app.bootstrap(oauth.exchange(code, pending)).also(store::save)
     }
 
     suspend fun registration(credential: Credential) = withContext(Dispatchers.IO) {
