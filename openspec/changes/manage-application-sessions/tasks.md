@@ -21,8 +21,8 @@
 
 ## 4. Android phone
 
-- [ ] 4.1 Integrate Managed OAuth bootstrap with installation-scoped encrypted credential storage. Verify a new registrant, an existing profile, process restart, and rejected callback state.
-- [ ] 4.2 Implement shared renewal, retry classification, and sign-out in the session state holder and HTTP transport. Verify concurrent requests use one renewal, temporary failures keep the session recoverable, and account changes clear cached data and cancel pending work. Run phone debug assembly and lint.
+- [x] 4.1 Integrate Managed OAuth bootstrap with installation-scoped encrypted credential storage. Verify a new registrant, an existing profile, process restart, and rejected callback state.
+- [x] 4.2 Implement shared renewal, retry classification, and sign-out in the session state holder and HTTP transport. Verify concurrent requests use one renewal, temporary failures keep the session recoverable, and account changes clear cached data and cancel pending work. Run phone debug assembly and lint.
 
 ## 5. Staging and rollout verification
 
