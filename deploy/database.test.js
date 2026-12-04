@@ -409,9 +409,15 @@ test("NestJS player and competition API persists and authorizes requests through
   await migrate(database, "0006_competition_revision.sql");
   await migrate(database, "0007_competition_game_invitations.sql");
 
+  await migrate(database, "0008_application_sessions.sql");
+  await migrate(database, "0009_application_registration_grants.sql");
+
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("../apps/backend/dist/app.module.js");
   const { apiValidation } = await import("../apps/backend/dist/api-errors.js");
+  const { SessionBootstrapService } = await import(
+    "../apps/backend/dist/sessions/session-bootstrap.service.js"
+  );
   const app = await NestFactory.create(AppModule, {
     logger: false,
     abortOnError: false,
@@ -617,6 +623,80 @@ test("NestJS player and competition API persists and authorizes requests through
   await request("me/avatar/remove", { email: alex, data: {}, status: 201 });
   assert.equal((await readPhoto(secondUrl, sam)).status, 404);
   assert.equal((await bucket.list()).objects.length, 0);
+
+  const bootstrap = app.get(SessionBootstrapService);
+  const countSessions = () =>
+    database
+      .prepare("SELECT count(*) AS total FROM application_sessions")
+      .first("total");
+  await assert.rejects(bootstrap.bootstrap(undefined), { status: 401 });
+  assert.equal(await countSessions(), 0);
+
+  const existing = await bootstrap.bootstrap("  ALEX@EXAMPLE.COM  ");
+  assert.equal(existing.kind, "session");
+  assert.equal(existing.player.id, alexId);
+  assert.equal(existing.player.displayName, "Alex");
+  assert.equal(await countSessions(), 1);
+  const savedDigest = await database
+    .prepare("SELECT refresh_digest FROM application_sessions WHERE id = ?")
+    .bind(existing.session)
+    .first("refresh_digest");
+  assert.match(savedDigest, /^[a-f0-9]{64}$/);
+  assert.notEqual(savedDigest, existing.refreshToken);
+
+  const pendingEmail = "pending@example.com";
+  const pending = await bootstrap.bootstrap(pendingEmail);
+  assert.equal(pending.kind, "registration");
+  assert.equal(await countSessions(), 1);
+  assert.deepEqual(
+    await bootstrap.registrationProfile(pending.registrationToken),
+    {
+      player: null,
+      email: pendingEmail,
+    },
+  );
+  await request("competitions", {
+    email: pendingEmail,
+    status: 403,
+    code: "REGISTRATION_REQUIRED",
+  });
+  const scopedRequest = await fetchHttp(`${appUrl}/api/competitions`, {
+    headers: { Authorization: `Bearer ${pending.registrationToken}` },
+  });
+  assert.equal(scopedRequest.status, 401);
+  await assert.rejects(bootstrap.register(pending.registrationToken, "  "), {
+    status: 400,
+  });
+  const attempts = await Promise.allSettled([
+    bootstrap.register(pending.registrationToken, " New Player "),
+    bootstrap.register(pending.registrationToken, " New Player "),
+  ]);
+  const [registered] = attempts.filter(({ status }) => status === "fulfilled");
+  assert.equal(
+    attempts.filter(({ status }) => status === "fulfilled").length,
+    1,
+  );
+  assert.equal(registered.value.player.email, pendingEmail);
+  assert.equal(registered.value.player.displayName, "New Player");
+  assert.equal(await countSessions(), 2);
+  await assert.rejects(
+    bootstrap.registrationProfile(pending.registrationToken),
+    { status: 401 },
+  );
+  assert.equal(
+    (await bootstrap.bootstrap(pendingEmail)).player.id,
+    registered.value.player.id,
+  );
+
+  const expired = await bootstrap.bootstrap("expired@example.com");
+  await database
+    .prepare("UPDATE application_registration_grants SET expires_at = 0")
+    .run();
+  await assert.rejects(
+    bootstrap.register(expired.registrationToken, "Expired Player"),
+    { status: 401 },
+  );
+  assert.equal(await countSessions(), 3);
 });
 
 test("the private D1 batch validates requests and rolls back a failed batch", async (t) => {

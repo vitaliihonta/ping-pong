@@ -3,7 +3,7 @@
 ## 1. NestJS identity and session persistence
 
 - [x] 1.1 Add the D1 migration and session DAO through the existing private database gateway. Run isolated D1 tests for migration on existing profiles, expiry, rotation compare-and-swap, and revocation without affecting another session.
-- [ ] 1.2 Implement verified-identity bootstrap, scoped registration, and profile reuse. Verify existing players keep their IDs, incomplete registrations cannot read protected data, and an unverified request cannot establish a session.
+- [x] 1.2 Implement verified-identity bootstrap, scoped registration, and profile reuse. Verify existing players keep their IDs, incomplete registrations cannot read protected data, and an unverified request cannot establish a session.
 - [ ] 1.3 Add signed access tokens and shared session authorization for protected APIs. With a controlled clock, verify invalid signature and claim rejection, one-hour token expiry, the seven-day cutoff, and current-session sign-out.
 - [ ] 1.4 Implement refresh rotation and bounded retry recovery. Test concurrent refresh, a dropped response after commit, an expired retry record, token reuse, and sign-out racing renewal.
 

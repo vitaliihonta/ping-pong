@@ -10,6 +10,8 @@ type Session = {
   expiresAt: number;
 };
 
+type NewSession = Session & { refreshDigest: string };
+
 const sessionFields = sql`
   id, player_id AS playerId, issued_at AS issuedAt, expires_at AS expiresAt`;
 
@@ -20,13 +22,58 @@ const activeSession = (id: string, now: number) => sql`
 export class SessionsDao {
   constructor(@Inject(Database) private readonly database: Database) {}
 
-  async create(session: Session & { refreshDigest: string }) {
+  async create(session: NewSession) {
     await this.database.query(
       sql`
         INSERT INTO application_sessions (id, player_id, refresh_digest, issued_at, expires_at)
         VALUES (${session.id}, ${session.playerId}, ${session.refreshDigest}, ${session.issuedAt}, ${session.expiresAt})
       `.compile(queries),
     );
+  }
+
+  async createRegistrationGrant(
+    digest: string,
+    email: string,
+    now: number,
+    expiresAt: number,
+  ) {
+    await this.database.batch([
+      sql`DELETE FROM application_registration_grants WHERE expires_at <= ${now}`.compile(
+        queries,
+      ),
+      sql`
+        INSERT INTO application_registration_grants (digest, email, expires_at)
+        VALUES (${digest}, ${email}, ${expiresAt})
+      `.compile(queries),
+    ]);
+  }
+
+  async findRegistrationEmail(digest: string, now: number) {
+    const [grant] = await this.database.query(
+      sql<{ email: string }>`
+        SELECT email FROM application_registration_grants
+        WHERE digest = ${digest} AND expires_at > ${now}
+      `.compile(queries),
+    );
+    return grant?.email;
+  }
+
+  async completeRegistration(digest: string, session: NewSession) {
+    const [[created]] = await this.database.batch([
+      sql<{ id: string }>`
+        INSERT INTO application_sessions (id, player_id, refresh_digest, issued_at, expires_at)
+        SELECT ${session.id}, player.id, ${session.refreshDigest}, ${session.issuedAt}, ${session.expiresAt}
+        FROM application_registration_grants AS grant
+        JOIN players AS player ON player.email = grant.email
+        WHERE grant.digest = ${digest} AND grant.expires_at > ${session.issuedAt}
+          AND player.id = ${session.playerId}
+        RETURNING id
+      `.compile(queries),
+      sql`
+        DELETE FROM application_registration_grants WHERE digest = ${digest} AND changes() = 1
+      `.compile(queries),
+    ]);
+    return created;
   }
 
   async findActive(id: string, now: number) {
