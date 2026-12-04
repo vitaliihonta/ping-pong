@@ -17,15 +17,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (model.pending == null) {
-            model.pending = savedInstanceState?.getStringArray("oauthPending")?.takeIf { it.size == 4 }?.let {
+        if (model.session.pending == null) {
+            model.session.pending = savedInstanceState?.getStringArray("oauthPending")?.takeIf { it.size == 4 }?.let {
                 ManagedOAuth.Pending(it[0], it[1], it[2], it[3])
             }
         }
         handleCallback(intent)
         model.initialize()
         setContent {
-            val url = model.browserUrl
+            val url = model.session.browserUrl
             LaunchedEffect(url) {
                 if (url != null) {
                     model.browserOpened(runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }.isSuccess)
@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        model.pending?.let {
+        model.session.pending?.let {
             outState.putStringArray("oauthPending", arrayOf(it.state, it.verifier, it.clientId, it.tokenEndpoint))
         }
         super.onSaveInstanceState(outState)

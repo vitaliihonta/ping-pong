@@ -47,7 +47,7 @@ import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
 
 @Composable
 internal fun PingPongScreen(model: PingPongModel) {
-    val account = model.account
+    val account = model.session.account
     val profile = account?.player
     val page = model.page
     val viewingGame = page == PingPongModel.Page.CompetitionDetail || page == PingPongModel.Page.Scoreboard
@@ -89,7 +89,7 @@ internal fun PingPongScreen(model: PingPongModel) {
             model.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurface) }
             when {
                 account == null -> {
-                    val retry = model.canRetryProfile
+                    val retry = model.session.canRetryProfile
                     Button(
                         onClick = if (retry) model::retryProfile else model::signIn,
                         modifier = Modifier.align(Alignment.CenterHorizontally),
