@@ -7,9 +7,9 @@ import {
   competitionQuery,
   refreshCompetition,
 } from "@/entities/competition";
-import { useCompetitionLive } from "@/entities/competition/live";
 import { ApiError } from "@/shared/api/request";
 import { Loading, RequestError } from "@/shared/ui/request-state";
+import { useCompetitionLive } from "../model/use-competition-live";
 
 export function CompetitionView({
   viewerId,

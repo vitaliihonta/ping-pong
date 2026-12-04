@@ -12,6 +12,7 @@ export {
   CompetitionSnapshotPending,
   competitionQuery,
   competitionsQuery,
+  noteCompetitionRevision,
 } from "./api/competition.queries";
 export {
   type Competition,
