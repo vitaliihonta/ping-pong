@@ -9,7 +9,7 @@ import {
   Post,
 } from "@nestjs/common";
 import { apiError } from "./api-errors.ts";
-import { Database } from "./database.ts";
+import { Database } from "./infrastructure/database/database.ts";
 import { identityHeader, Players } from "./players.ts";
 import { type FriendshipRow, queries } from "./queries.ts";
 

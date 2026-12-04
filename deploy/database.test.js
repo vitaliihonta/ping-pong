@@ -4,7 +4,10 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { sql } from "kysely";
 import { Miniflare } from "miniflare";
-import { executeD1, executeD1Batch } from "../apps/backend/src/d1.ts";
+import {
+  executeD1,
+  executeD1Batch,
+} from "../apps/backend/src/infrastructure/database/d1.client.ts";
 import { queries, queriesFor } from "../apps/backend/src/queries.ts";
 
 import { avatarHostname, fetchAvatar } from "./avatar-gateway.js";

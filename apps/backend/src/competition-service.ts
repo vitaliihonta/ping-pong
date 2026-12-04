@@ -9,7 +9,7 @@ import {
   type RosterRow,
   recordPoint,
 } from "./competition-queries.ts";
-import { Database } from "./database.ts";
+import { Database } from "./infrastructure/database/database.ts";
 import { publicPlayer } from "./players.ts";
 import { queries } from "./queries.ts";
 

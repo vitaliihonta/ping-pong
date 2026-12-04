@@ -2,7 +2,7 @@
 
 ## 1. NestJS and D1
 
-- [ ] 1.1 Set up feature modules and move health controllers, shared D1 execution, and private gateway clients into their own files. Update direct imports in the existing integration harness and run `npm test` to verify Nest bootstrapping, health responses, and the private transport.
+- [x] 1.1 Set up feature modules and move health controllers, shared D1 execution, and private gateway clients into their own files. Update direct imports in the existing integration harness and run `npm test` to verify Nest bootstrapping, health responses, and the private transport.
 - [ ] 1.2 Separate player, avatar, and friendship HTTP handling, workflows, and persistence. Verify registration and private fields, crossed or retried friendship actions, recipient-only acceptance, and avatar replacement failure through the existing API and local gateway checks.
 - [ ] 1.3 Move competition persistence behind named DAO operations. Verify ordered writes, point retry idempotency, organizer checks, concurrent terminal transitions, and committed revision delivery through the local D1 and live-event suites.
 - [ ] 1.4 Write `apps/backend/AGENTS.md` and update backend architecture references where file ownership moved. Trace its example from controller through service and DAO to the existing integration test.

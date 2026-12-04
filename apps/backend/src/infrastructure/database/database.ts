@@ -1,8 +1,8 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import type { CompiledQuery } from "kysely";
-import { apiError } from "./api-errors.ts";
-import { executeD1, executeD1Batch } from "./d1.ts";
-import { queriesFor } from "./queries.ts";
+import { apiError } from "../../api-errors.ts";
+import { queriesFor } from "../../queries.ts";
+import { executeD1, executeD1Batch } from "./d1.client.ts";
 
 @Injectable()
 export class Database {

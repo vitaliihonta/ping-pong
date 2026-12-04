@@ -1,5 +1,5 @@
 import { sql } from "kysely";
-import type { Database } from "./database.ts";
+import type { Database } from "./infrastructure/database/database.ts";
 import { queries } from "./queries.ts";
 
 type CompetitionRow = {

@@ -16,8 +16,9 @@ import { Transform } from "class-transformer";
 import { IsEmail, IsNotEmpty, IsString } from "class-validator";
 
 import { apiError } from "./api-errors.ts";
-import { avatarStorage, normalizeAvatar } from "./avatars.ts";
-import { Database } from "./database.ts";
+import { normalizeAvatar } from "./avatars.ts";
+import { avatarStorage } from "./infrastructure/avatars/avatar-storage.client.ts";
+import { Database } from "./infrastructure/database/database.ts";
 import { queriesFor } from "./queries.ts";
 
 export const identityHeader = "x-ping-pong-verified-email";
