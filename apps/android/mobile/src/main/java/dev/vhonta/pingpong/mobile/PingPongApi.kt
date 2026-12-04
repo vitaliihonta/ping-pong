@@ -90,7 +90,11 @@ internal data class CompetitionSummary(
     val isOpen: Boolean,
 )
 
-internal data class Competition(val summary: CompetitionSummary, val games: List<CompetitionGame>)
+internal data class Competition(
+    val summary: CompetitionSummary,
+    val games: List<CompetitionGame>,
+    val revision: Long,
+)
 
 internal data class CompetitionScore(val playerId: String, val points: Long)
 
@@ -218,6 +222,7 @@ private fun JSONObject.toCompetitionSummary() = CompetitionSummary(
 private fun JSONObject.toCompetition() = Competition(
     summary = toCompetitionSummary(),
     games = getJSONArray("games").objects { it.toCompetitionGame() },
+    revision = optLong("revision", 0),
 )
 
 private fun JSONObject.toCompetitionGame(): CompetitionGame {

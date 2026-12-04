@@ -54,6 +54,9 @@ internal fun PingPongScreen(model: PingPongModel) {
     val account = model.account
     val profile = account?.player
     val page = model.page
+    val viewingGame = page == PingPongModel.Page.CompetitionDetail || page == PingPongModel.Page.Scoreboard
+    val current = model.competition
+    val liveId = current?.summary?.id?.takeIf { viewingGame && model.foreground && current.summary.isOpen }
     val scroll = rememberScrollState()
     LaunchedEffect(page) { scroll.scrollTo(0) }
     BackHandler(enabled = page == PingPongModel.Page.CompetitionDetail) { model.show(PingPongModel.Page.Competitions) }
@@ -81,6 +84,12 @@ internal fun PingPongScreen(model: PingPongModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (liveId != null && !model.liveConnected) {
+                Text("Checking for updates…", style = MaterialTheme.typography.bodySmall)
+            }
+            if (viewingGame) model.competitionRefreshProblem?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurface)
+            }
             model.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurface) }
             when {
                 account == null -> {

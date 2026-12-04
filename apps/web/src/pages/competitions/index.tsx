@@ -48,7 +48,7 @@ function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
     mutationFn: createCompetition,
     onSuccess: (competition) => {
       client.setQueryData(
-        competitionQuery(competition.id).queryKey,
+        competitionQuery(competition.id, organizerId).queryKey,
         competition,
       );
       void client.invalidateQueries({ queryKey: competitionsQuery.queryKey });

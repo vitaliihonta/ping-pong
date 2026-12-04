@@ -1,8 +1,11 @@
 import { sql } from "kysely";
+import type { Database } from "./database.ts";
+import { queries } from "./queries.ts";
 
 type CompetitionRow = {
   id: string;
   name: string;
+  revision: number;
   type: "free-form";
   organizer_id: string;
   organizer_name: string;
@@ -49,6 +52,8 @@ export const competitionQueries = {
   find: (id: string) =>
     sql<CompetitionRow>`${competitionView} WHERE s.id = ${id}`,
   listRoster: () => sql<RosterRow>`${rosterView} ${rosterOrder}`,
+  revision: (id: string) => sql<{ revision: number }>`
+    SELECT revision FROM competitions WHERE id = ${id}`,
   roster: (id: string) =>
     sql<RosterRow>`${rosterView} WHERE r.competition_id = ${id} ${rosterOrder}`,
   games: (id: string) => sql<CompetitionGameRow>`
@@ -90,6 +95,22 @@ export const competitionQueries = {
            ${game.target}, ${game.createdAt}
     FROM competitions WHERE id = ${game.competitionId} AND ended_at IS NULL
     RETURNING *`,
+  abandonGame: (
+    id: string,
+    gameId: string,
+    organizerId: string,
+    endedAt: string,
+  ) => sql<CompetitionGameRow>`
+    UPDATE competition_games SET status = 'abandoned', ended_at = ${endedAt}
+    WHERE id = ${gameId} AND competition_id = ${id} AND status = 'in_progress'
+      AND EXISTS (
+        SELECT 1 FROM competitions WHERE id = ${id}
+          AND organizer_id = ${organizerId} AND ended_at IS NULL
+      )
+    RETURNING *`,
+};
+
+const orderedWrites = {
   addPointAction: (point: {
     competitionId: string;
     gameId: string;
@@ -126,24 +147,13 @@ export const competitionQueries = {
         ended_at = CASE WHEN outcome.won THEN ${endedAt} END
     FROM outcome
     WHERE id = ${gameId} AND changes() = 1`,
+  pointChanged: () => sql<{ changed: number }>`SELECT changes() AS changed`,
   pointAction: (gameId: string, actionId: string) => sql<{ player_id: string }>`
     SELECT player_id FROM competition_point_actions WHERE game_id = ${gameId} AND action_id = ${actionId}`,
   end: (id: string, organizerId: string, endedAt: string) => sql`
     UPDATE competitions SET ended_at = ${endedAt}
-    WHERE id = ${id} AND organizer_id = ${organizerId} AND ended_at IS NULL`,
-  abandonGame: (
-    id: string,
-    gameId: string,
-    organizerId: string,
-    endedAt: string,
-  ) => sql<CompetitionGameRow>`
-    UPDATE competition_games SET status = 'abandoned', ended_at = ${endedAt}
-    WHERE id = ${gameId} AND competition_id = ${id} AND status = 'in_progress'
-      AND EXISTS (
-        SELECT 1 FROM competitions WHERE id = ${id}
-          AND organizer_id = ${organizerId} AND ended_at IS NULL
-      )
-    RETURNING *`,
+    WHERE id = ${id} AND organizer_id = ${organizerId} AND ended_at IS NULL
+    RETURNING id`,
   // Only the transaction that ends the competition can abandon its active games.
   abandonGames: (id: string) => sql`
     UPDATE competition_games SET status = 'abandoned',
@@ -152,3 +162,37 @@ export const competitionQueries = {
 };
 
 export type { CompetitionRow, RosterRow };
+
+export async function recordPoint(
+  database: Database,
+  point: Parameters<typeof orderedWrites.addPointAction>[0],
+) {
+  const [, , [effect], [action], [updated], [version]] = await database.batch([
+    orderedWrites.addPointAction(point).compile(queries),
+    orderedWrites.applyPoint(point.gameId, point.playerId).compile(queries),
+    orderedWrites.pointChanged().compile(queries),
+    orderedWrites.pointAction(point.gameId, point.actionId).compile(queries),
+    competitionQueries.game(point.competitionId, point.gameId).compile(queries),
+    competitionQueries.revision(point.competitionId).compile(queries),
+  ]);
+  return {
+    action,
+    updated,
+    revision: effect?.changed ? version?.revision : undefined,
+  };
+}
+
+export async function closeCompetition(
+  database: Database,
+  id: string,
+  organizerId: string,
+) {
+  const [[closed], , [version]] = await database.batch([
+    orderedWrites
+      .end(id, organizerId, new Date().toISOString())
+      .compile(queries),
+    orderedWrites.abandonGames(id).compile(queries),
+    competitionQueries.revision(id).compile(queries),
+  ]);
+  return closed ? version?.revision : undefined;
+}

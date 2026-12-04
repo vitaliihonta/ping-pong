@@ -8,12 +8,15 @@ import {
   type CompetitionGame,
   competitionGameHref,
   competitionHref,
-  competitionQuery,
   createRematch,
   displayName,
   gameResult,
   type PointAction,
 } from "@/entities/competition/api";
+import {
+  applyCompetitionWrite,
+  scheduleCompetitionRefresh,
+} from "@/entities/competition/refresh";
 import { Avatar } from "@/entities/player/avatar";
 import { ApiError } from "@/shared/api/request";
 import { RequestError } from "@/shared/ui/request-state";
@@ -77,51 +80,32 @@ function Scoreboard({
     game.status === "in_progress",
   );
   const navigate = useNavigate();
-  const queryKey = competitionQuery(competition.id).queryKey;
+  const refresh = () =>
+    scheduleCompetitionRefresh(client, competition.id, playerId);
+  const refreshSaved = (saved: CompetitionGame) =>
+    applyCompetitionWrite(client, competition.id, playerId, saved);
   useEffect(() => {
     if (game.status === "in_progress") setObservedLive(true);
   }, [game.status]);
-  async function saveGame(saved: CompetitionGame) {
-    await client.cancelQueries({ queryKey });
-    client.setQueryData<Competition>(
-      queryKey,
-      (current) =>
-        current && {
-          ...current,
-          games: current.games.map((item) =>
-            item.id === saved.id ? saved : item,
-          ),
-        },
-    );
-    return client.invalidateQueries({ queryKey });
-  }
   const abandon = useMutation({
     mutationFn: () => abandonGame(competition.id, game.id),
     onSuccess: (saved) => {
       confirmAbandon.current?.close();
-      return saveGame(saved);
+      return refreshSaved(saved);
     },
-    onError: () => client.invalidateQueries({ queryKey }),
+    onError: refresh,
   });
   const point = useMutation({
     mutationFn: (action: PointAction) =>
       awardPoint(competition.id, game.id, action),
-    onSuccess: saveGame,
-    onError: () => client.invalidateQueries({ queryKey }),
+    onSuccess: refreshSaved,
+    onError: refresh,
   });
 
   const rematch = useMutation({
     mutationFn: () => createRematch(competition.id, game.id),
-    onSuccess: async (created) => {
-      await client.cancelQueries({ queryKey });
-      client.setQueryData<Competition>(queryKey, (current) =>
-        current && !current.games.some((item) => item.id === created.id)
-          ? { ...current, games: [...current.games, created] }
-          : current,
-      );
-      void client.invalidateQueries({ queryKey });
-    },
-    onError: () => client.invalidateQueries({ queryKey }),
+    onSuccess: refreshSaved,
+    onError: refresh,
   });
 
   const organize = playerId === competition.organizer.id;
@@ -312,6 +296,7 @@ export function CompetitionScoreboard({ playerId }: { playerId: string }) {
   const { id = "", gameId } = useParams();
   return (
     <CompetitionView
+      viewerId={playerId}
       backTo={competitionHref(id)}
       backLabel="Back to competition"
     >

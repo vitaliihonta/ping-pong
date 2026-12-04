@@ -20,10 +20,19 @@
       {
         "name": "PING_PONG",
         "class_name": "PingPong"
+      },
+      {
+        "name": "COMPETITION_EVENTS",
+        "class_name": "CompetitionEvents"
       }
     ]
   },
+  "vars": { "COMPETITION_LIVE": "0" },
   "exports": {
+    "CompetitionEvents": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    },
     "PingPong": {
       "type": "durable-object",
       "storage": "sqlite"
