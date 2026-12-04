@@ -1,15 +1,14 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { apiError } from "../api-errors.ts";
 import { verifiedEmail } from "../identity.ts";
 import { PlayersService } from "../players/players.service.ts";
 import { SessionsDao } from "./persistence/sessions.dao.ts";
+import { nowSeconds } from "./session-clock.ts";
+import { credentialDigest, newCredential } from "./session-credential.ts";
 
 const sessionLifetime = 7 * 24 * 60 * 60;
 const registrationLifetime = 10 * 60;
-const nowSeconds = () => Math.floor(Date.now() / 1000);
-const digest = (token: string) =>
-  createHash("sha256").update(token).digest("hex");
 
 function registrationRequired() {
   return apiError(
@@ -41,11 +40,11 @@ export class SessionBootstrapService {
       };
     }
 
-    const registrationToken = randomBytes(32).toString("base64url");
+    const registrationToken = newCredential();
     const now = nowSeconds();
     const expiresAt = now + registrationLifetime;
     await this.sessions.createRegistrationGrant(
-      digest(registrationToken),
+      credentialDigest(registrationToken),
       email,
       now,
       expiresAt,
@@ -59,7 +58,7 @@ export class SessionBootstrapService {
   }
 
   async registrationProfile(token: string | undefined) {
-    return this.players.me(await this.registrationEmail(token));
+    return { player: null, email: await this.registrationEmail(token) };
   }
 
   async register(token: string | undefined, displayName: string) {
@@ -73,7 +72,10 @@ export class SessionBootstrapService {
     const { record, refreshToken } = this.newSession(player.id);
     if (
       !token ||
-      !(await this.sessions.completeRegistration(digest(token), record))
+      !(await this.sessions.completeRegistration(
+        credentialDigest(token),
+        record,
+      ))
     ) {
       throw registrationRequired();
     }
@@ -90,7 +92,7 @@ export class SessionBootstrapService {
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token))
       throw registrationRequired();
     const email = await this.sessions.findRegistrationEmail(
-      digest(token),
+      credentialDigest(token),
       nowSeconds(),
     );
     if (!email) throw registrationRequired();
@@ -98,14 +100,14 @@ export class SessionBootstrapService {
   }
 
   private newSession(playerId: string) {
-    const refreshToken = randomBytes(32).toString("base64url");
+    const refreshToken = newCredential();
     const issuedAt = nowSeconds();
     return {
       refreshToken,
       record: {
         id: randomUUID(),
         playerId,
-        refreshDigest: digest(refreshToken),
+        refreshDigest: credentialDigest(refreshToken),
         issuedAt,
         expiresAt: issuedAt + sessionLifetime,
       },

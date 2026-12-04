@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { sql } from "kysely";
@@ -411,6 +411,7 @@ test("NestJS player and competition API persists and authorizes requests through
 
   await migrate(database, "0008_application_sessions.sql");
   await migrate(database, "0009_application_registration_grants.sql");
+  await migrate(database, "0010_application_session_recovery.sql");
 
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("../apps/backend/dist/app.module.js");
@@ -697,6 +698,123 @@ test("NestJS player and competition API persists and authorizes requests through
     { status: 401 },
   );
   assert.equal(await countSessions(), 3);
+
+  const { issueAccessToken, verifyAccessToken } = await import(
+    "../apps/backend/dist/sessions/access-token.js"
+  );
+  const { ApplicationSessionsService } = await import(
+    "../apps/backend/dist/sessions/application-sessions.service.js"
+  );
+  const signingKey = randomBytes(32);
+  for (const [name, value] of Object.entries({
+    APPLICATION_SESSION_KEY_ID: "test",
+    APPLICATION_SESSION_KEYS: JSON.stringify({
+      test: signingKey.toString("base64url"),
+    }),
+    APPLICATION_SESSION_RECOVERY_KEY: randomBytes(32).toString("base64url"),
+  })) {
+    const previous = process.env[name];
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+    process.env[name] = value;
+  }
+  const sessions = app.get(ApplicationSessionsService);
+  const now = Math.floor(Date.now() / 1000);
+  const record = {
+    id: existing.session,
+    playerId: alexId,
+    expiresAt: existing.expiresAt,
+  };
+  const access = issueAccessToken(record, now);
+  assert.equal(access.expiresAt, now + 3600);
+  assert.equal((await sessions.authorize(access.token, now)).email, alex);
+  const [header, payload, signature] = access.token.split(".");
+  const wrongSignature = `${header}.${payload}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`;
+  assert.throws(() => verifyAccessToken(wrongSignature, now), { status: 401 });
+  const wrongAudience = Buffer.from(
+    JSON.stringify({
+      ...JSON.parse(Buffer.from(payload, "base64url").toString("utf8")),
+      aud: "another-service",
+    }),
+  ).toString("base64url");
+  const message = `${header}.${wrongAudience}`;
+  const invalidClaim = `${message}.${createHmac("sha256", signingKey).update(message).digest("base64url")}`;
+  assert.throws(() => verifyAccessToken(invalidClaim, now), { status: 401 });
+  assert.throws(() => verifyAccessToken(access.token, now + 3600), {
+    status: 401,
+  });
+  const finalAccess = issueAccessToken(record, existing.expiresAt - 1);
+  assert.equal(finalAccess.expiresAt, existing.expiresAt);
+  await assert.rejects(
+    sessions.authorize(finalAccess.token, existing.expiresAt),
+    { status: 401 },
+  );
+
+  const protectedProfile = async (token) =>
+    fetchHttp(`${appUrl}/api/me`, {
+      headers: {
+        "X-Ping-Pong-Require-App-Session": "1",
+        "X-Ping-Pong-Verified-Email": sam,
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  assert.equal((await protectedProfile(pending.registrationToken)).status, 401);
+  const profileResponse = await protectedProfile(access.token);
+  assert.equal(profileResponse.status, 200);
+  assert.equal((await profileResponse.json()).player.id, alexId);
+  const other = await bootstrap.bootstrap(alex);
+  const otherAccess = issueAccessToken({ ...record, id: other.session }, now);
+  await sessions.signOut(access.token, now);
+  assert.equal((await protectedProfile(access.token)).status, 401);
+  assert.equal((await protectedProfile(otherAccess.token)).status, 200);
+
+  const { RefreshSessionsService } = await import(
+    "../apps/backend/dist/sessions/refresh-sessions.service.js"
+  );
+  const refresh = app.get(RefreshSessionsService);
+  const original = `${other.session}.${other.refreshToken}`;
+  const operation = randomUUID();
+  const [first, repeated] = await Promise.all([
+    refresh.renew(original, operation, now + 1),
+    refresh.renew(original, operation, now + 1),
+  ]);
+  assert.deepEqual(first, repeated);
+  assert.notEqual(first.refresh, original);
+  assert.equal(first.expiresAt, other.expiresAt);
+  assert.equal(
+    (await refresh.renew(first.refresh, operation, now + 2)).refresh,
+    first.refresh,
+  );
+  assert.equal(
+    (await refresh.renew(original, operation, now + 2)).refresh,
+    first.refresh,
+  );
+  await assert.rejects(refresh.renew(original, operation, now + 121), {
+    status: 401,
+  });
+  await assert.rejects(refresh.renew(original, randomUUID(), now + 122), {
+    status: 401,
+  });
+  await assert.rejects(refresh.renew(first.refresh, randomUUID(), now + 123), {
+    status: 401,
+  });
+
+  const racing = await bootstrap.bootstrap(alex);
+  const raceToken = `${racing.session}.${racing.refreshToken}`;
+  const [renewOutcome, logoutOutcome] = await Promise.allSettled([
+    refresh.renew(raceToken, randomUUID(), now + 1),
+    refresh.signOut(raceToken, now + 1),
+  ]);
+  assert.equal(logoutOutcome.status, "fulfilled");
+  const remaining =
+    renewOutcome.status === "fulfilled"
+      ? renewOutcome.value.refresh
+      : raceToken;
+  await assert.rejects(refresh.renew(remaining, randomUUID(), now + 2), {
+    status: 401,
+  });
 });
 
 test("the private D1 batch validates requests and rolls back a failed batch", async (t) => {

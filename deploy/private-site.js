@@ -1,5 +1,12 @@
+import {
+  applicationAuthorization,
+  applicationRouteAllowed,
+  fetchApplicationSessionRoute,
+} from "./application-session-routes.js";
+
 const competitionIdHeader = "X-Ping-Pong-Competition-Id";
 const revisionHeader = "X-Ping-Pong-Competition-Revision";
+const authorizedUntilHeader = "X-Ping-Pong-Authorized-Until";
 const competitionIdPattern =
   "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const eventPath = new RegExp(
@@ -12,10 +19,12 @@ const mutationPath = new RegExp(
 );
 
 export async function fetchPrivateSite(request, env, ctx) {
-  const identity = await ctx.access?.getIdentity();
+  const url = new URL(request.url);
+  const appMode = url.origin === env.APPLICATION_SESSION_ORIGIN;
+  const identity = appMode ? undefined : await ctx.access?.getIdentity();
   const email = identity?.email?.trim().toLowerCase();
 
-  if (!email) {
+  if (!appMode && !email) {
     return new Response("Access required", {
       status: 403,
       headers: { "Cache-Control": "no-store" },
@@ -23,7 +32,6 @@ export async function fetchPrivateSite(request, env, ctx) {
   }
 
   const origin = request.headers.get("Origin");
-  const url = new URL(request.url);
   if (
     request.method === "POST" &&
     url.pathname.startsWith("/api/") &&
@@ -39,6 +47,33 @@ export async function fetchPrivateSite(request, env, ctx) {
     );
   }
 
+  const forward = (source, options) => forwardToContainer(source, env, options);
+  if (appMode) {
+    const session = await fetchApplicationSessionRoute(
+      request,
+      env,
+      ctx,
+      forward,
+    );
+    if (session) return privateResponse(session);
+    const route = applicationRouteAllowed(url.pathname, request.method);
+    if (!route) return privateResponse(new Response(null, { status: 404 }));
+    if (route === "shell") return privateResponse(await forward(request, {}));
+  } else if (
+    url.pathname === "/api/session/config" &&
+    request.method === "GET"
+  ) {
+    return privateResponse(Response.json({ enabled: false }));
+  } else if (
+    url.pathname === "/api/session" ||
+    url.pathname.startsWith("/api/session/")
+  ) {
+    return privateResponse(new Response(null, { status: 404 }));
+  }
+  const credentials = appMode
+    ? { appMode, authorization: applicationAuthorization(request) }
+    : { email };
+
   if (
     url.pathname.startsWith("/api/competitions/") &&
     /\/events\/?$/.test(url.pathname)
@@ -46,14 +81,14 @@ export async function fetchPrivateSite(request, env, ctx) {
     return subscribe(
       request,
       env,
-      email,
-      accessExpiry(request, email),
+      credentials,
+      appMode ? undefined : accessExpiry(request, email),
       url,
       origin,
     );
   }
 
-  const response = await forwardToContainer(request, env, email);
+  const response = await forward(request, credentials);
   const revisionText = response.headers.get(revisionHeader);
   const competitionId = mutationPath.exec(url.pathname)?.[1]?.toLowerCase();
   const savedId = response.headers.get(competitionIdHeader);
@@ -104,7 +139,7 @@ function accessExpiry(request, email) {
   }
 }
 
-async function subscribe(request, env, email, expiresAt, url, origin) {
+async function subscribe(request, env, credentials, expiresAt, url, origin) {
   const competitionId = eventPath.exec(url.pathname)?.[1]?.toLowerCase();
   if (request.method !== "GET")
     return privateResponse(new Response(null, { status: 405 }));
@@ -126,10 +161,22 @@ async function subscribe(request, env, email, expiresAt, url, origin) {
   const authorized = await forwardToContainer(
     new Request(detailUrl),
     env,
-    email,
+    credentials,
   );
   if (!authorized.ok) return privateResponse(authorized);
   await authorized.body?.cancel();
+  if (credentials.appMode) {
+    const value = authorized.headers.get(authorizedUntilHeader);
+    if (
+      !value ||
+      !/^\d+$/.test(value) ||
+      !Number.isSafeInteger(Number(value)) ||
+      Number(value) * 1_000 <= Date.now()
+    ) {
+      return privateResponse(new Response(null, { status: 403 }));
+    }
+    expiresAt = Number(value);
+  }
   const relayUrl = new URL("https://competition-events.internal/subscribe");
   if (Number.isSafeInteger(expiresAt))
     relayUrl.searchParams.set("expires", String(expiresAt));
@@ -155,6 +202,7 @@ function privateResponse(response) {
   );
   headers.delete(revisionHeader);
   headers.delete(competitionIdHeader);
+  headers.delete(authorizedUntilHeader);
   headers.set(
     "Content-Security-Policy",
     "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
@@ -170,13 +218,25 @@ function privateResponse(response) {
   });
 }
 
-function forwardToContainer(request, env, email) {
+function forwardToContainer(
+  request,
+  env,
+  { email, authorization, appMode, sessionRoute },
+) {
   const forwarded = new Request(request);
   forwarded.headers.delete("Cf-Access-Jwt-Assertion");
+  forwarded.headers.delete("X-Ping-Pong-Require-App-Session");
+  forwarded.headers.delete("X-Ping-Pong-Session-Route");
+  forwarded.headers.delete("X-Ping-Pong-Verified-Email");
+  forwarded.headers.delete(authorizedUntilHeader);
   forwarded.headers.delete("Cookie");
   forwarded.headers.delete("Authorization");
   forwarded.headers.delete(revisionHeader);
   forwarded.headers.delete(competitionIdHeader);
-  forwarded.headers.set("X-Ping-Pong-Verified-Email", email);
+  if (email) forwarded.headers.set("X-Ping-Pong-Verified-Email", email);
+  if (authorization) forwarded.headers.set("Authorization", authorization);
+  if (appMode) forwarded.headers.set("X-Ping-Pong-Require-App-Session", "1");
+  if (sessionRoute)
+    forwarded.headers.set("X-Ping-Pong-Session-Route", sessionRoute);
   return env.PING_PONG.getByName("app").fetch(forwarded);
 }
