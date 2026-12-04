@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { sql } from "kysely";
 import { Database } from "../../infrastructure/database/database.ts";
@@ -31,6 +32,8 @@ export type CompetitionGameRow = {
   target: 11 | 21;
   created_at: string;
   first_score: number;
+  rematch_of_id: string | null;
+  created_revision: number | null;
   second_score: number;
   status: "in_progress" | "finished" | "abandoned";
   winner_id: string | null;
@@ -88,12 +91,15 @@ const competitionQueries = {
     secondId: string;
     target: number;
     createdAt: string;
+    rematchOfId: string | null;
   }) => sql<CompetitionGameRow>`
     INSERT INTO competition_games (
-      id, competition_id, creator_id, first_player_id, second_player_id, target, created_at
+      id, competition_id, creator_id, first_player_id, second_player_id, target, created_at,
+      rematch_of_id, created_revision
     )
     SELECT ${game.id}, id, ${game.creatorId}, ${game.firstId}, ${game.secondId},
-           ${game.target}, ${game.createdAt}
+           ${game.target}, ${game.createdAt}, ${game.rematchOfId},
+           CASE WHEN ${game.rematchOfId} IS NOT NULL THEN revision + 1 END
     FROM competitions WHERE id = ${game.competitionId} AND ended_at IS NULL
     RETURNING *`,
   abandonGame: (
@@ -112,6 +118,15 @@ const competitionQueries = {
 };
 
 const orderedWrites = {
+  inviteGamePlayers: (gameId: string) => sql`
+    INSERT INTO game_invitations (id, game_id, recipient_id, created_at)
+    SELECT ${randomUUID()}, id, first_player_id, created_at
+    FROM competition_games WHERE id = ${gameId} AND rematch_of_id IS NULL
+      AND first_player_id <> creator_id
+    UNION ALL
+    SELECT ${randomUUID()}, id, second_player_id, created_at
+    FROM competition_games WHERE id = ${gameId} AND rematch_of_id IS NULL
+      AND second_player_id <> creator_id`,
   addPointAction: (point: {
     competitionId: string;
     gameId: string;
@@ -226,8 +241,9 @@ export class CompetitionsDao {
   }
 
   async createGame(input: Parameters<typeof competitionQueries.createGame>[0]) {
-    const [[game], [version]] = await this.database.batch([
+    const [[game], , [version]] = await this.database.batch([
       competitionQueries.createGame(input).compile(queries),
+      orderedWrites.inviteGamePlayers(input.id).compile(queries),
       competitionQueries.revision(input.competitionId).compile(queries),
     ]);
     return { game, revision: version?.revision };

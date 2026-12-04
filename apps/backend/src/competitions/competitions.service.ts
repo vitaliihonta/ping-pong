@@ -36,6 +36,8 @@ function gameView(game: CompetitionGameRow) {
     competitionId: game.competition_id,
     creatorId: game.creator_id,
     createdAt: game.created_at,
+    rematchOfId: game.rematch_of_id,
+    createdRevision: game.created_revision,
     endedAt: game.ended_at,
     target: game.target,
     status: game.status,
@@ -179,6 +181,7 @@ export class CompetitionsService {
       game.first_player_id,
       game.second_player_id,
       game.target,
+      game.id,
     );
   }
 
@@ -188,6 +191,7 @@ export class CompetitionsService {
     firstId: string,
     secondId: string,
     target: number,
+    rematchOfId: string | null = null,
   ) {
     const { game, revision } = await this.dao.createGame({
       id: randomUUID(),
@@ -197,6 +201,7 @@ export class CompetitionsService {
       secondId,
       target,
       createdAt: new Date().toISOString(),
+      rematchOfId,
     });
     if (!game) {
       throw apiError(409, "COMPETITION_ENDED", "The competition has ended.");
