@@ -2,8 +2,8 @@
 
 ## 1. NestJS and D1
 
-- [ ] 1.1 Enforce starter participation and roster membership. Verify rejected creation produces no game, revision or invitation in isolated D1.
-- [ ] 1.2 Use the game creator for scoring and rematch checks in the service and DAO. Test the organizer, opponent and independent competition organizer, including retry and concurrent closure.
+- [x] 1.1 Enforce starter participation and roster membership. Verify rejected creation produces no game, revision or invitation in isolated D1.
+- [x] 1.2 Use the game creator for scoring and rematch checks in the service and DAO. Test the organizer, opponent and independent competition organizer, including retry and concurrent closure.
 
 ## 2. Web and Android phone
 

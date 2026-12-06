@@ -27,6 +27,7 @@ internal enum class CompetitionGameStatus(val wireValue: String) {
 
 internal data class CompetitionGame(
     val id: String,
+    val creatorId: String,
     val target: Int,
     val status: CompetitionGameStatus,
     val tied: Boolean,

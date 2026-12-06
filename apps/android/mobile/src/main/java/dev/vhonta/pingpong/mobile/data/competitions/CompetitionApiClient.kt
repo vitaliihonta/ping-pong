@@ -63,6 +63,7 @@ private fun JSONObject.toCompetitionGame(): CompetitionGame {
     val status = getString("status")
     return CompetitionGame(
         id = getString("id"),
+        creatorId = getString("creatorId"),
         target = getInt("target"),
         status = CompetitionGameStatus.entries.first { it.wireValue == status },
         tied = getBoolean("tied"),

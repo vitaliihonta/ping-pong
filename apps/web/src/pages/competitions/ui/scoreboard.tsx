@@ -109,9 +109,16 @@ function Scoreboard({
     onError: refresh,
   });
 
-  const organize = playerId === competition.organizer.id;
+  const gameOrganizer = playerId === game.creatorId;
+  const competitionOrganizer = playerId === competition.organizer.id;
   const canScore =
-    organize && competition.status === "open" && game.status === "in_progress";
+    gameOrganizer &&
+    competition.status === "open" &&
+    game.status === "in_progress";
+  const canAbandon =
+    competitionOrganizer &&
+    competition.status === "open" &&
+    game.status === "in_progress";
   const totalPoints = game.players.reduce(
     (total, player) => total + player.score,
     0,
@@ -259,7 +266,7 @@ function Scoreboard({
           {...(retryAction && { retry: () => point.mutate(retryAction) })}
         />
       )}
-      {canScore && (
+      {canAbandon && (
         <div className="flex justify-center">
           <button
             type="button"
@@ -298,7 +305,7 @@ function Scoreboard({
           <button
             type="button"
             className="action"
-            disabled={abandon.isPending || !canScore}
+            disabled={abandon.isPending || !canAbandon}
             onClick={() => abandon.mutate()}
           >
             {abandon.isPending ? "Abandoning…" : "Abandon game"}
@@ -308,7 +315,7 @@ function Scoreboard({
       {rematch.error && <RequestError error={rematch.error} />}
       {game.status === "finished" && (
         <div className="flex flex-col items-center gap-2">
-          {organize && competition.status === "open" && (
+          {gameOrganizer && competition.status === "open" && (
             <button
               type="button"
               className="action"

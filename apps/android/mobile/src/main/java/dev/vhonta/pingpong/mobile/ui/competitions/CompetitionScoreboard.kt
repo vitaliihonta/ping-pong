@@ -88,8 +88,10 @@ internal fun CompetitionScoreboard(
         Text("This game could not be found in the competition.")
         return
     }
-    val organizer = summary.organizer.id == profile.id
-    val canScore = organizer && summary.isOpen && game.status == CompetitionGameStatus.InProgress
+    val gameOrganizer = game.creatorId == profile.id
+    val competitionOrganizer = summary.organizer.id == profile.id
+    val canScore = gameOrganizer && summary.isOpen && game.status == CompetitionGameStatus.InProgress
+    val canAbandon = competitionOrganizer && summary.isOpen && game.status == CompetitionGameStatus.InProgress
     var confirmAbandon by rememberSaveable(game.id) { mutableStateOf(false) }
     var sawLive by rememberSaveable(game.id) {
         mutableStateOf(game.status == CompetitionGameStatus.InProgress)
@@ -154,17 +156,17 @@ internal fun CompetitionScoreboard(
     if (game.tied) Text("Tied")
     if (state.savingPoint) Text("Saving point…")
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (organizer && state.canRetryPoint && !state.savingPoint && canScore) {
+        if (state.canRetryPoint && !state.savingPoint && canScore) {
             Button(onClick = state::retryCompetitionPoint, enabled = !state.busy) { Text("Retry point") }
         }
-        if (canScore) {
+        if (canAbandon) {
             Button(
                 onClick = { confirmAbandon = true },
                 enabled = !state.busy,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             ) { Text("Abandon game") }
         }
-        if (organizer && summary.isOpen && game.status == CompetitionGameStatus.Finished) {
+        if (gameOrganizer && summary.isOpen && game.status == CompetitionGameStatus.Finished) {
             Button(onClick = state::rematchCompetitionGame, enabled = !state.busy) { Text("Rematch") }
         }
         if (game.status == CompetitionGameStatus.Finished) {
@@ -173,7 +175,7 @@ internal fun CompetitionScoreboard(
             }
         }
     }
-    if (confirmAbandon && canScore) {
+    if (confirmAbandon && canAbandon) {
         AlertDialog(
             onDismissRequest = { confirmAbandon = false },
             title = { Text("Abandon this game?") },

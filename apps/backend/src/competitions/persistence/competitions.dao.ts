@@ -100,7 +100,26 @@ const competitionQueries = {
     SELECT ${game.id}, id, ${game.creatorId}, ${game.firstId}, ${game.secondId},
            ${game.target}, ${game.createdAt}, ${game.rematchOfId},
            CASE WHEN ${game.rematchOfId} IS NOT NULL THEN revision + 1 END
-    FROM competitions WHERE id = ${game.competitionId} AND ended_at IS NULL
+    FROM competitions
+    WHERE id = ${game.competitionId} AND ended_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM competition_roster
+        WHERE competition_id = ${game.competitionId} AND player_id = ${game.creatorId}
+      )
+      AND ${game.creatorId} IN (${game.firstId}, ${game.secondId})
+      AND (
+        ${game.rematchOfId} IS NULL OR EXISTS (
+          SELECT 1 FROM competition_games AS source
+          WHERE source.id = ${game.rematchOfId}
+            AND source.competition_id = ${game.competitionId}
+            AND source.creator_id = ${game.creatorId}
+            AND source.status = 'finished'
+            AND ${game.creatorId} IN (source.first_player_id, source.second_player_id)
+            AND source.first_player_id = ${game.firstId}
+            AND source.second_player_id = ${game.secondId}
+            AND source.target = ${game.target}
+        )
+      )
     RETURNING *`,
   abandonGame: (
     id: string,
@@ -132,13 +151,13 @@ const orderedWrites = {
     gameId: string;
     playerId: string;
     actionId: string;
-    organizerId: string;
+    creatorId: string;
   }) => sql`
     INSERT INTO competition_point_actions (game_id, action_id, player_id)
     SELECT g.id, ${point.actionId}, ${point.playerId}
     FROM competition_games AS g JOIN competitions AS s ON s.id = g.competition_id
     WHERE g.id = ${point.gameId} AND g.competition_id = ${point.competitionId}
-      AND s.organizer_id = ${point.organizerId} AND s.ended_at IS NULL
+      AND g.creator_id = ${point.creatorId} AND s.ended_at IS NULL
       AND g.status = 'in_progress' AND ${point.playerId} IN (g.first_player_id, g.second_player_id)
     ON CONFLICT (game_id, action_id) DO NOTHING`,
   // Run immediately after addPointAction in the same batch. Only a new
