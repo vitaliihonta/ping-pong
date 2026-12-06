@@ -58,7 +58,7 @@ internal class GameInvitationState(
                     } catch (_: Exception) {
                         // Keep the pending notice and retry on the next foreground read.
                     }
-                    delay(15_000)
+                    delay(5_000)
                 }
             }
         }

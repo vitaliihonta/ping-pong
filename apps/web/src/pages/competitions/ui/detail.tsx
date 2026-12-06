@@ -64,7 +64,7 @@ function AddGameForm({
 
   return (
     <form className="panel space-y-3" onSubmit={submit}>
-      <h2 className="text-lg font-semibold">Add a game</h2>
+      <h2 className="text-lg font-semibold">Start a game</h2>
       <fieldset className="grid gap-3 sm:grid-cols-3" disabled={add.isPending}>
         {fixedPair ? (
           <p className="self-end wrap-anywhere sm:col-span-2">
@@ -133,7 +133,7 @@ function AddGameForm({
         className="action"
         disabled={add.isPending || !firstPlayerId || !secondPlayerId}
       >
-        {add.isPending ? "Adding…" : "Add game"}
+        {add.isPending ? "Starting…" : "Start game"}
       </button>
     </form>
   );
@@ -167,7 +167,7 @@ function EndCompetition({
     <>
       <button
         type="button"
-        className="min-h-11 rounded-md border px-4 font-medium hover:bg-secondary"
+        className="action w-fit"
         onClick={() => dialog.current?.showModal()}
       >
         End competition
@@ -234,6 +234,14 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
             </h1>
             <StatusBadge status={competition.status} />
           </div>
+          {competition.status === "open" &&
+            playerId === competition.organizer.id && (
+              <EndCompetition
+                key={competition.id}
+                competition={competition}
+                playerId={playerId}
+              />
+            )}
           {competition.status === "open" && (
             <AddGameForm
               key={competition.id}
@@ -311,14 +319,6 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
               </ul>
             )}
           </section>
-          {competition.status === "open" &&
-            playerId === competition.organizer.id && (
-              <EndCompetition
-                key={competition.id}
-                competition={competition}
-                playerId={playerId}
-              />
-            )}
         </>
       )}
     </CompetitionView>

@@ -205,7 +205,7 @@ function privateResponse(response) {
   headers.delete(authorizedUntilHeader);
   headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+    "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
   );
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "no-referrer");

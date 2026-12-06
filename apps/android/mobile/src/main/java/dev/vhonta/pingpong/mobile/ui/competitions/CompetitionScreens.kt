@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
@@ -105,9 +106,12 @@ private fun CreateCompetitionForm(
 ) {
     var name by rememberSaveable(organizerId) { mutableStateOf("") }
     var choices by rememberSaveable(organizerId) { mutableStateOf(hashMapOf<String, Boolean>()) }
-    fun isSelected(id: String) = choices[id] ?: (id == organizerId || id in friendIds)
-    val selectedPlayers = players.filter { isSelected(it.id) }
-    val (suggested, others) = players.partition { it.id in friendIds }
+    fun isSelected(id: String) = choices[id] ?: (id in friendIds)
+    val participants = players.filter { it.id != organizerId }
+    val selectedPlayers = players.filter { player ->
+        player.id == organizerId || isSelected(player.id)
+    }
+    val (suggested, others) = participants.partition { it.id in friendIds }
     val roster = selectedPlayers.map { it.id }
     Text("Create a competition", style = MaterialTheme.typography.titleMedium)
     if (players.size < 2) {
@@ -131,7 +135,7 @@ private fun CreateCompetitionForm(
         val suggestion = "$matchup · $date"
         OutlinedButton(onClick = { name = suggestion }, enabled = !busy) { Text(suggestion) }
     }
-    Text("Choose at least two players")
+    Text("Choose other players")
     for ((label, group) in listOf("Suggested friends" to suggested, "Other players" to others)) {
         if (group.isEmpty()) continue
         if (suggested.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelLarge)
@@ -189,6 +193,9 @@ internal fun CompetitionDetailScreen(
         Text(summary.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         StatusBadge(summary.badge)
     }
+    if (summary.isOpen && summary.organizer.id == profile.id) {
+        EndCompetition(competition, state.busy, state::endCompetition)
+    }
     if (summary.isOpen) {
         CompetitionGameForm(summary, state.busy, state::addCompetitionGame)
     }
@@ -226,9 +233,6 @@ internal fun CompetitionDetailScreen(
             }
         }
     }
-    if (summary.isOpen && summary.organizer.id == profile.id) {
-        EndCompetition(competition, state.busy, state::endCompetition)
-    }
 }
 
 @Composable
@@ -248,7 +252,7 @@ private fun CompetitionGameForm(
             Modifier.padding(UchihaTokens.spaceLarge.dp),
             verticalArrangement = Arrangement.spacedBy(UchihaTokens.spaceSmall.dp),
         ) {
-            Text("Add a game", style = MaterialTheme.typography.titleMedium)
+            Text("Start a game", style = MaterialTheme.typography.titleMedium)
             if (fixedPair) {
                 Text(summary.roster.joinToString(" vs ") { it.displayName })
             } else {
@@ -335,7 +339,14 @@ private fun CompetitionPicker(
 @Composable
 private fun EndCompetition(competition: Competition, busy: Boolean, end: () -> Unit) {
     var confirm by rememberSaveable(competition.summary.id) { mutableStateOf(false) }
-    OutlinedButton(onClick = { confirm = true }, enabled = !busy) { Text("End competition") }
+    Button(
+        onClick = { confirm = true },
+        enabled = !busy,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        ),
+    ) { Text("End competition") }
     if (confirm) {
         val unfinished = competition.games.count { it.status == CompetitionGameStatus.InProgress }
         AlertDialog(

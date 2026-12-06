@@ -13,7 +13,6 @@ import {
   displayName,
   gameResult,
   type PointAction,
-  scheduleCompetitionRefresh,
 } from "@/entities/competition";
 import { Avatar } from "@/entities/player";
 import { ApiError } from "@/shared/api/request";
@@ -68,10 +67,14 @@ function Scoreboard({
   competition,
   game,
   playerId,
+  refresh,
+  refreshing,
 }: {
   competition: Competition;
   game: CompetitionGame;
   playerId: string;
+  refresh: () => void;
+  refreshing: boolean;
 }) {
   const client = useQueryClient();
   const confirmAbandon = useRef<HTMLDialogElement>(null);
@@ -80,8 +83,6 @@ function Scoreboard({
   );
   const navigate = useNavigate();
   useFollowRematch(competition, game, playerId);
-  const refresh = () =>
-    scheduleCompetitionRefresh(client, competition.id, playerId);
   const refreshSaved = (saved: CompetitionGame) =>
     applyCompetitionWrite(client, competition.id, playerId, saved);
   useEffect(() => {
@@ -131,12 +132,48 @@ function Scoreboard({
 
   return (
     <section aria-label="Scoreboard" className="panel space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-2">
         <p className="text-lg font-semibold">
           First to {game.target} · Win by 2
         </p>
-        {game.status !== "in_progress" && <StatusBadge status={game.status} />}
-        <GameClock game={game} />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <GameClock game={game} />
+            {game.status === "finished" && (
+              <StatusBadge
+                status={game.status}
+                label={`${displayName(competition, game.winnerId)} wins`}
+              />
+            )}
+            {game.status === "abandoned" && (
+              <StatusBadge status={game.status} />
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Refresh game"
+            aria-busy={refreshing}
+            title="Refresh game"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border hover:bg-secondary focus-visible:outline-2 disabled:opacity-50"
+            onClick={refresh}
+            disabled={refreshing}
+          >
+            <svg
+              aria-hidden="true"
+              className={
+                refreshing ? "size-5 motion-safe:animate-spin" : "size-5"
+              }
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5" />
+            </svg>
+          </button>
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:gap-6">
         {game.players.map((player) => {
@@ -269,25 +306,35 @@ function Scoreboard({
         </div>
       </dialog>
       {rematch.error && <RequestError error={rematch.error} />}
-      {organize &&
-        competition.status === "open" &&
-        game.status === "finished" && (
+      {game.status === "finished" && (
+        <div className="flex flex-col items-center gap-2">
+          {organize && competition.status === "open" && (
+            <button
+              type="button"
+              className="action"
+              disabled={rematch.isPending}
+              onClick={() => {
+                if (!rematch.isPending) {
+                  rematch.mutate(undefined, {
+                    onSuccess: (created) =>
+                      navigate(competitionGameHref(competition.id, created.id)),
+                  });
+                }
+              }}
+            >
+              {rematch.isPending ? "Starting rematch…" : "Rematch"}
+            </button>
+          )}
           <button
             type="button"
-            className="action mx-auto flex"
+            className="min-h-11 rounded-md border px-4 font-medium hover:bg-secondary"
             disabled={rematch.isPending}
-            onClick={() => {
-              if (!rematch.isPending) {
-                rematch.mutate(undefined, {
-                  onSuccess: (created) =>
-                    navigate(competitionGameHref(competition.id, created.id)),
-                });
-              }
-            }}
+            onClick={() => navigate(competitionHref(competition.id))}
           >
-            {rematch.isPending ? "Starting rematch…" : "Rematch"}
+            Exit Game
           </button>
-        )}
+        </div>
+      )}
     </section>
   );
 }
@@ -299,8 +346,9 @@ export function CompetitionScoreboard({ playerId }: { playerId: string }) {
       viewerId={playerId}
       backTo={competitionHref(id)}
       backLabel="Back to competition"
+      showHeaderRefresh={false}
     >
-      {(competition) => {
+      {(competition, refresh, refreshing) => {
         const game = competition.games.find((item) => item.id === gameId);
         return (
           <>
@@ -310,6 +358,8 @@ export function CompetitionScoreboard({ playerId }: { playerId: string }) {
                 competition={competition}
                 game={game}
                 playerId={playerId}
+                refresh={refresh}
+                refreshing={refreshing}
               />
             ) : (
               <p role="alert">

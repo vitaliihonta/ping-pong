@@ -12,7 +12,8 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        val sessionOrigin = providers.gradleProperty("pingPongApplicationSessionOrigin").orElse("").get()
+        val sessionOrigin = providers.gradleProperty("pingPongApplicationSessionOrigin")
+            .orElse("https://ping-pong.vhonta.dev").get()
         if (sessionOrigin.isNotEmpty()) {
             val origin = URI(sessionOrigin)
             require(origin.scheme == "https" && origin.host != null && origin.rawUserInfo == null &&

@@ -2,12 +2,12 @@
 
 ### Requirement: Guide competition creation
 
-The web and Android phone competition creation forms SHALL preselect the organizer while allowing them to be deselected. With at least two selected competitors, the form SHALL show one button with a suggestion combining the matchup or roster summary and the local date. Applying it SHALL fill an editable name field.
+The web and Android phone competition creation forms SHALL include the signed-in organizer in the roster automatically and list other registered players in the roster picker. With at least two competitors in the roster, the form SHALL show one button with a suggestion combining the matchup or roster summary and the local date. Applying it SHALL fill an editable name field.
 
-#### Scenario: Organize a competition without playing
+#### Scenario: Create a competition with one opponent
 
-- **WHEN** a signed-in player opens the form, deselects themselves, selects two other eligible players, and submits a valid name
-- **THEN** the competition opens with those players in the roster and retains the signed-in player as organizer
+- **WHEN** a signed-in player selects one other eligible player and submits a valid name
+- **THEN** the competition opens with both players in the roster and retains the signed-in player as organizer
 
 #### Scenario: Select a name suggestion
 

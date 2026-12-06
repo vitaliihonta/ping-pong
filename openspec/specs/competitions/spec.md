@@ -222,12 +222,12 @@ The web and Android phone scoreboard SHALL emphasize player names, scores, point
 
 ### Requirement: Guide competition creation
 
-The web and Android phone competition creation forms SHALL preselect the organizer while allowing them to be deselected. The form SHALL offer a local-date name suggestion and a roster-based suggestion when at least two competitors are selected. Applying either suggestion SHALL fill an editable name field.
+The web and Android phone competition creation forms SHALL include the signed-in organizer in the roster automatically. The roster picker SHALL list other registered players. The form SHALL offer a local-date name suggestion and a roster-based suggestion when at least two competitors are selected. Applying either suggestion SHALL fill an editable name field.
 
-#### Scenario: Organize a competition without playing
+#### Scenario: Create a competition with one opponent
 
-- **WHEN** a signed-in player opens the form, deselects themselves, selects two other eligible players, and submits a valid name
-- **THEN** the competition opens with those players in the roster and retains the signed-in player as organizer
+- **WHEN** a signed-in player selects one other eligible player and submits a valid name
+- **THEN** the competition opens with both players in the roster and retains the signed-in player as organizer
 
 #### Scenario: Select a name suggestion
 
@@ -241,7 +241,7 @@ The web and Android phone competition creation forms SHALL preselect the organiz
 
 ### Requirement: Suggest accepted friends for a new roster
 
-The web and Android phone creation forms SHALL present registered accepted friends of the organizer as checked suggestions when relationship data is available. The forms SHALL allow each suggestion to be deselected and every registered player to be selected manually. Only checked players SHALL be submitted as roster members.
+The web and Android phone creation forms SHALL present registered accepted friends of the organizer as checked suggestions when relationship data is available. The forms SHALL allow each suggestion to be deselected and every other registered player to be selected manually. The submitted roster SHALL contain the organizer and the checked players.
 
 #### Scenario: An organizer has accepted and pending relationships
 

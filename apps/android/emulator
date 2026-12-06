@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
     cat <<'HELP'
 Usage: ./emulator setup                    Install SDK packages and create the AVD
-       ./emulator start                    Boot the AVD in the foreground
+       ./emulator start                    Build the phone APK and boot the AVD
        ./emulator install [browser.apk]    Build, install, and launch the phone app
 HELP
 }
@@ -14,6 +14,15 @@ case "${1:-}" in
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
 esac
+
+ensure_hardware_keyboard() {
+    local config="${ANDROID_AVD_HOME:-${ANDROID_USER_HOME:-$HOME/.android}/avd}/$avd.avd/config.ini"
+    [[ -f "$config" ]] || fail 'Run ./emulator setup first.'
+    if ! grep -qx 'hw.keyboard=yes' "$config"; then
+        sed -i '' '/^hw\.keyboard[[:space:]]*=/d' "$config"
+        printf 'hw.keyboard=yes\n' >> "$config"
+    fi
+}
 if [[ $# -gt 2 || ( $# -eq 2 && $1 != install ) ]]; then
     usage >&2
     exit 2
@@ -37,11 +46,8 @@ image='system-images;android-35;default;arm64-v8a'
     fail 'This setup supports Apple Silicon macOS.'
 export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/homebrew/share/android-commandlinetools}}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
-if [[ $1 != start && -z "${JAVA_HOME:-}" ]]; then
-    JAVA_HOME="$(/usr/libexec/java_home -v '17+' 2>/dev/null)" ||
-        fail 'Install JDK 17 or newer and set JAVA_HOME.'
-    export JAVA_HOME
-fi
+JAVA_HOME="$(./jdk-home)"
+export JAVA_HOME
 
 case "$1" in
     setup)
@@ -56,12 +62,13 @@ case "$1" in
         if [[ ! -f "$config" ]]; then
             "$tools/avdmanager" create avd --name "$avd" --package "$image" --device pixel_6 <<< no
         fi
-        sed -i '' '/^hw\.keyboard[[:space:]]*=/d' "$config"
-        printf 'hw.keyboard=yes\n' >> "$config"
+        ensure_hardware_keyboard
         ;;
     start)
+        ensure_hardware_keyboard
         emulator="$ANDROID_HOME/emulator/emulator"
         [[ -x "$emulator" ]] || fail 'Run ./emulator setup first.'
+        ./gradlew :mobile:assembleDebug
         exec "$emulator" -avd "$avd" -no-snapshot-load -no-boot-anim -gpu auto
         ;;
     install)

@@ -24,11 +24,13 @@ function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
       .filter(({ status }) => status === "friends")
       .map(({ playerId }) => playerId),
   );
-  const isSelected = (id: string) =>
-    choices.get(id) ?? (id === organizerId || friendIds.has(id));
-  const selectedPlayers = roster.filter(({ id }) => isSelected(id));
-  const suggested = roster.filter(({ id }) => friendIds.has(id));
-  const others = roster.filter(({ id }) => !friendIds.has(id));
+  const isSelected = (id: string) => choices.get(id) ?? friendIds.has(id);
+  const selectedPlayers = roster.filter(
+    ({ id }) => id === organizerId || isSelected(id),
+  );
+  const participants = roster.filter(({ id }) => id !== organizerId);
+  const suggested = participants.filter(({ id }) => friendIds.has(id));
+  const others = participants.filter(({ id }) => !friendIds.has(id));
   const selectedIds = selectedPlayers.map((player) => player.id);
   const [first, second] = selectedPlayers;
   const matchup =
@@ -105,7 +107,7 @@ function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
           )}
           <fieldset disabled={create.isPending || friendships.isPending}>
             <legend className="mb-1 text-sm font-medium">
-              Choose at least two players
+              Choose other players
             </legend>
             {friendships.isPending && (
               <Loading>Loading roster suggestions…</Loading>

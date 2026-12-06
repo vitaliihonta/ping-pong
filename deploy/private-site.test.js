@@ -9,6 +9,23 @@ const accessFor = (email) => ({
   access: { getIdentity: async () => ({ email }) },
 });
 
+test("the web shell allows local avatar previews as images", async () => {
+  const origin = "https://ping-pong.example.com";
+  const response = await fetchPrivateSite(
+    new Request(origin),
+    {
+      APPLICATION_SESSION_ORIGIN: origin,
+      PING_PONG: { getByName: () => ({ fetch: () => new Response() }) },
+    },
+    {},
+  );
+  const directives = response.headers
+    .get("Content-Security-Policy")
+    ?.split("; ");
+  assert.ok(directives?.includes("img-src 'self' blob:"));
+  assert.ok(directives?.includes("default-src 'self'"));
+});
+
 test("dashboard, assets, and API require a Cloudflare Access email identity", async () => {
   for (const path of ["/", "/assets/dashboard.js", "/api/health"]) {
     const request = new Request(`https://ping-pong.example.com${path}`, {

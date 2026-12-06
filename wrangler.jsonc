@@ -2,8 +2,20 @@
   "name": "ping-pong",
   "main": "deploy/worker.js",
   "compatibility_date": "2026-12-03",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "ping-pong.vhonta.dev",
+      "custom_domain": true,
+      "previews_enabled": true,
+      "enabled": true
+    }
+  ],
+  "vars": {
+    "APPLICATION_SESSION_ORIGIN": "https://ping-pong.vhonta.dev",
+    "APPLICATION_SESSION_ACCESS_ISSUER": "https://vhonta.cloudflareaccess.com"
+  },
   "containers": [
     {
       "class_name": "PingPong",
