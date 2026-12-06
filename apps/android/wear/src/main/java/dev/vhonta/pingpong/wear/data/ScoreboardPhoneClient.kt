@@ -1,17 +1,14 @@
 package dev.vhonta.pingpong.wear.data
 
 import android.content.Context
-import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.Wearable
 import dev.vhonta.pingpong.scoreboard.WatchScoreboardProtocol
-import kotlinx.coroutines.suspendCancellableCoroutine
+import dev.vhonta.pingpong.scoreboard.awaitWearable
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 internal class ScoreboardPhoneClient(context: Context) {
     private val capabilities = Wearable.getCapabilityClient(context)
@@ -20,7 +17,7 @@ internal class ScoreboardPhoneClient(context: Context) {
     suspend fun find(preferred: String?): Node? = withTimeout(4_000L) {
         val reachable = capabilities.getCapability(
             WatchScoreboardProtocol.capability, CapabilityClient.FILTER_REACHABLE,
-        ).await().nodes
+        ).awaitWearable().nodes
         reachable.firstOrNull { it.id == preferred } ?:
             reachable.sortedWith(compareByDescending<Node> { it.isNearby }.thenBy { it.id }).firstOrNull()
     }
@@ -29,7 +26,7 @@ internal class ScoreboardPhoneClient(context: Context) {
         withTimeout(12_000L) {
             val reply = messages.sendRequest(
                 phoneId, "${WatchScoreboardProtocol.path}/$action", body.toString().encodeToByteArray(),
-            ).await()
+            ).awaitWearable()
             JSONObject(reply.decodeToString())
         }
 
@@ -39,15 +36,5 @@ internal class ScoreboardPhoneClient(context: Context) {
         }
         messages.addListener(listener)
         return { messages.removeListener(listener) }
-    }
-}
-
-internal suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
-    addOnCompleteListener { result ->
-        when {
-            result.isCanceled -> continuation.cancel()
-            result.isSuccessful -> continuation.resume(result.result)
-            else -> continuation.resumeWithException(result.exception ?: IllegalStateException("Data Layer request failed"))
-        }
     }
 }

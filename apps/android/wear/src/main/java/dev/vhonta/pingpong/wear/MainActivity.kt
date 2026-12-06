@@ -15,7 +15,8 @@ import androidx.wear.compose.material3.MaterialTheme
 import dev.vhonta.pingpong.wear.data.InvitationPhoneClient
 import dev.vhonta.pingpong.wear.data.PendingWatchCommandStore
 import dev.vhonta.pingpong.wear.data.ScoreboardPhoneClient
-import dev.vhonta.pingpong.wear.data.WatchSpeechRecognizer
+import dev.vhonta.pingpong.wear.data.WatchAudioCapture
+import dev.vhonta.pingpong.wear.data.WatchVoicePhoneClient
 import dev.vhonta.pingpong.wear.ui.WatchScoreboard
 import dev.vhonta.pingpong.wear.ui.WatchScoreboardState
 import dev.vhonta.pingpong.wear.ui.WatchVoiceState
@@ -24,14 +25,13 @@ class MainActivity : ComponentActivity() {
     private val scoreboard by lazy {
         WatchScoreboardState(
             lifecycleScope, ScoreboardPhoneClient(applicationContext), InvitationPhoneClient(applicationContext),
-            PendingWatchCommandStore(applicationContext), onVoiceSaved = ::confirmVoiceScore,
+            PendingWatchCommandStore(applicationContext),
         )
     }
     private val voice by lazy {
         val keyguard = getSystemService(KeyguardManager::class.java)
-        WatchVoiceState(lifecycleScope, scoreboard, WatchSpeechRecognizer(applicationContext)) {
-            keyguard?.isDeviceLocked == true
-        }
+        WatchVoiceState(lifecycleScope, scoreboard, WatchAudioCapture(), WatchVoicePhoneClient(applicationContext),
+            isWatchLocked = { keyguard?.isDeviceLocked == true }, onSaved = ::confirmVoiceScore)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -3,6 +3,7 @@ package dev.vhonta.pingpong.wear.data
 import android.content.Context
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
+import dev.vhonta.pingpong.scoreboard.awaitWearable
 import kotlinx.coroutines.withTimeout
 
 internal data class LegacyInvitation(val phoneId: String?, val invitationId: String?)
@@ -13,7 +14,7 @@ internal class InvitationPhoneClient(context: Context) {
 
     suspend fun pending(): LegacyInvitation {
         val phones = withTimeout(4_000L) {
-            capabilities.getCapability("ping_pong_invitation_phone", CapabilityClient.FILTER_REACHABLE).await().nodes
+            capabilities.getCapability("ping_pong_invitation_phone", CapabilityClient.FILTER_REACHABLE).awaitWearable().nodes
         }
         val phone = phones.firstOrNull { it.isNearby } ?: phones.firstOrNull() ?: return LegacyInvitation(null, null)
         val invitation = request(phone.id, "pending", "").takeIf { it.length == 36 }
@@ -24,6 +25,6 @@ internal class InvitationPhoneClient(context: Context) {
 
     private suspend fun request(phoneId: String, action: String, data: String): String = withTimeout(4_000L) {
         messages.sendRequest(phoneId, "/ping-pong/invitations/$action", data.encodeToByteArray())
-            .await().decodeToString()
+            .awaitWearable().decodeToString()
     }
 }

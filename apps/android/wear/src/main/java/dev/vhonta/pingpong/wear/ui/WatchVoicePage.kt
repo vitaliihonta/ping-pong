@@ -33,7 +33,6 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import dev.vhonta.pingpong.scoreboard.WatchGame
-import dev.vhonta.pingpong.wear.data.VoiceProvider
 
 @Composable
 internal fun WatchVoicePage(
@@ -88,6 +87,7 @@ internal fun WatchVoicePage(
         } else {
             val status = voice.status ?: scoreboard.connection
             if (status != null) item { StatusText(status) }
+            item { StatusText("Speech clips go to Cloudflare for Whisper transcription while armed.") }
             item { ScoreButton("Arm voice", canStart && pendingPreview == null) { arm(preview = false) } }
             item { ScoreButton("Preview commands", canStart && pendingPreview == null) { arm(preview = true) } }
             item { ScoreButton("Language", enabled = true, detail = settings.language.label) { chooseLanguage = !chooseLanguage } }
@@ -98,12 +98,6 @@ internal fun WatchVoicePage(
                         onSettings(settings.copy(language = language))
                         chooseLanguage = false
                     }
-                }
-            }
-            item {
-                ScoreButton("Recognizer", enabled = true, detail = settings.provider.label) {
-                    val other = if (settings.provider == VoiceProvider.Default) VoiceProvider.OnDevice else VoiceProvider.Default
-                    onSettings(settings.copy(provider = other))
                 }
             }
             item {
@@ -128,7 +122,7 @@ internal fun WatchVoicePage(
                 }
             }
             item { StatusText(settings.language.example) }
-            item { StatusText("${settings.language.undo} / ${settings.language.redo}") }
+            item { StatusText(settings.language.corrections) }
         }
         item { ScoreButton("Scoreboard", enabled = true, onClick = onBack) }
     }

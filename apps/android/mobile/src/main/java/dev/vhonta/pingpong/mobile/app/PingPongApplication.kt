@@ -7,6 +7,7 @@ import dev.vhonta.pingpong.mobile.data.invitations.GameInvitationRepository
 import dev.vhonta.pingpong.mobile.data.players.PlayerRepository
 import dev.vhonta.pingpong.mobile.data.session.SessionRepository
 import dev.vhonta.pingpong.mobile.data.watch.WatchScoreboardBridge
+import dev.vhonta.pingpong.mobile.data.watch.WatchVoiceRelay
 import dev.vhonta.pingpong.mobile.ui.session.SessionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ class PingPongApplication : Application() {
         SessionState(SessionRepository(this, "$packageName:/oauth/callback"), players)
     }
     internal val watchScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val watchVoice by lazy { WatchVoiceRelay(session) }
     internal var openWatchInvitation: (suspend (GameInvitation) -> String)? = null
     internal var queuedWatchInvitation: Pair<String, String>? = null
     internal val watchScoreboard by lazy {

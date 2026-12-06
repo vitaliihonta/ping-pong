@@ -14,7 +14,10 @@ import {
   CompetitionsDao,
   type RosterRow,
 } from "./persistence/competitions.dao.ts";
-import type { CorrectionOperation } from "./persistence/game-history.queries.ts";
+import type {
+  CorrectionCommandRow,
+  CorrectionOperation,
+} from "./persistence/game-history.queries.ts";
 
 function competitionView(row: CompetitionRow, roster: RosterRow[]) {
   return {
@@ -162,6 +165,40 @@ export class CompetitionsService {
       competitions: competitions.map((competition) =>
         competitionView(competition, members.get(competition.id) ?? []),
       ),
+    };
+  }
+
+  async voiceGame(actorId: string, competitionId: string, gameId: string) {
+    const { competition, roster, games, commands } = await this.dao.detail(
+      competitionId,
+      actorId,
+    );
+    const active = requireCompetition(competition);
+    const game = requireGame(games.find(({ id }) => id === gameId));
+    requireGameOrganizer(game, actorId);
+    const targets = game.corrections_locked
+      ? undefined
+      : correctionTargets(commands.filter(({ game_id }) => game_id === gameId));
+    const pointTarget = (target: CorrectionCommandRow | undefined) =>
+      target?.kind === "award_point" ? target.command_id : null;
+    const undo = pointTarget(targets?.undo);
+    const redo = pointTarget(targets?.redo);
+    const canScore = active.ended_at === null && game.status === "in_progress";
+    if (active.ended_at !== null || (!canScore && !undo && !redo))
+      throw apiError(
+        409,
+        "VOICE_GAME_UNAVAILABLE",
+        "Voice scoring is unavailable for this game.",
+      );
+    const ids = new Set([game.first_player_id, game.second_player_id]);
+    return {
+      canScore,
+      historyVersion: game.history_version,
+      players: roster
+        .filter(({ id }) => ids.has(id))
+        .map(({ id, display_name }) => ({ id, name: display_name })),
+      undo,
+      redo,
     };
   }
 

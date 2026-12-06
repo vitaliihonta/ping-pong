@@ -16,6 +16,7 @@ import {
   assertGameHistory,
   checkGameHistoryApi,
 } from "./game-history.test-support.js";
+import { fetchSpeech, speechHostname } from "./speech-gateway.js";
 
 function executeLocally(database, query) {
   return executeD1(query, async (url, options) => {
@@ -530,13 +531,28 @@ test("NestJS player and competition API persists and authorizes requests through
   });
   t.after(() => app.close());
   app.useBodyParser("raw", { type: "application/octet-stream", limit: "5mb" });
+  app.useBodyParser("raw", {
+    type: "application/vnd.ping-pong.voice",
+    limit: 196144,
+    inflate: false,
+  });
   app.setGlobalPrefix("api");
   app.useGlobalPipes(apiValidation);
   await app.listen(0, "127.0.0.1");
 
   const fetchHttp = fetch;
   let failAvatarUpload = false;
+  let transcription = "Point for V";
+  let voiceClips = 0;
   t.mock.method(globalThis, "fetch", (url, options) => {
+    if (url === `http://${speechHostname}/transcribe`) {
+      voiceClips++;
+      return fetchSpeech(new Request(url, options), {
+        async run() {
+          return { text: transcription };
+        },
+      });
+    }
     if (url.startsWith(`http://${avatarHostname}/`)) {
       if (failAvatarUpload && options.method === "PUT") {
         return Promise.resolve(new Response(null, { status: 503 }));
@@ -942,6 +958,82 @@ test("NestJS player and competition API persists and authorizes requests through
       ).token;
     },
   });
+
+  const competition = await request("competitions", {
+    email: alex,
+    data: { name: "Voice scoring fixture", playerIds: [alexId, samId] },
+    status: 201,
+  });
+  const game = await request(`competitions/${competition.id}/games`, {
+    email: alex,
+    data: { firstPlayerId: alexId, secondPlayerId: samId, target: 11 },
+    status: 201,
+  });
+  const voice = `competitions/${competition.id}/games/${game.id}/voice`;
+  const attempt = { sessionId: randomUUID(), utteranceId: randomUUID() };
+  const voiceMetadata = {
+    ...attempt,
+    competitionId: competition.id,
+    gameId: game.id,
+    accountId: alexId,
+    language: "en",
+    historyVersion: game.historyVersion,
+    requirePrefix: false,
+    preview: false,
+    aliases: [{ playerId: alexId, names: "V" }],
+  };
+  const fixture = Buffer.from(
+    "524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000",
+    "hex",
+  );
+  function prepare(email, input) {
+    const data = Buffer.from(JSON.stringify(input));
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    return fetchHttp(`${appUrl}/api/${voice}/prepare`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/vnd.ping-pong.voice",
+        "X-Ping-Pong-Verified-Email": email,
+      },
+      body: Buffer.concat([length, data, fixture]),
+    });
+  }
+  assert.equal(
+    (await prepare(sam, { ...voiceMetadata, accountId: samId })).status,
+    403,
+  );
+  assert.equal(voiceClips, 0);
+  assert.equal(
+    (await (await prepare(alex, { ...voiceMetadata, preview: true })).json())
+      .status,
+    "preview",
+  );
+  await request(`${voice}/save`, {
+    email: alex,
+    data: attempt,
+    status: 409,
+    code: "VOICE_ACTION_EXPIRED",
+  });
+  transcription = ".4 V";
+  assert.equal(
+    (await (await prepare(alex, voiceMetadata)).json()).status,
+    "unclear",
+  );
+  transcription = "Point for V";
+  assert.equal(
+    (await (await prepare(alex, voiceMetadata)).json()).status,
+    "ready",
+  );
+  const firstVoiceSave = await request(`${voice}/save`, {
+    email: alex,
+    data: attempt,
+  });
+  assert.equal(firstVoiceSave.players.find(({ id }) => id === alexId).score, 1);
+  assert.deepEqual(
+    await request(`${voice}/save`, { email: alex, data: attempt }),
+    firstVoiceSave,
+  );
 });
 
 test("the private D1 batch validates requests and rolls back a failed batch", async (t) => {
