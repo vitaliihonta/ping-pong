@@ -4,9 +4,9 @@
 - [x] Add Make targets and document the commands in the README.
 - [x] Keep the Mac keyboard attached when starting the Android emulator.
 - [x] Add avatar centering and cropping on web and Android.
-- [x] Make the current user the competition organizer and let them include themselves as a player through a separate option outside the player list.
+- [x] Automatically include the competition organizer as a player and show only other players in the roster picker.
 - [x] Use the **Start game** label on Android and web.
-- [x] Add a button below **Rematch** to return to the competition after the game ends.
+- [x] Add **Exit Game** below **Rematch** to return to the competition after the game ends.
 - [x] Move **End competition** near the top and make it more prominent.
 - [ ] Add background push notifications on Android. The app now checks for invitations every 5 seconds while open.
 - [x] Center the web app’s sign-in screen.

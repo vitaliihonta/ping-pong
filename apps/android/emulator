@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
     cat <<'HELP'
 Usage: ./emulator setup                    Install SDK packages and create the AVD
-       ./emulator start                    Boot the AVD in the foreground
+       ./emulator start                    Build the phone APK and boot the AVD
        ./emulator install [browser.apk]    Build, install, and launch the phone app
 HELP
 }
@@ -46,7 +46,7 @@ image='system-images;android-35;default;arm64-v8a'
     fail 'This setup supports Apple Silicon macOS.'
 export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/homebrew/share/android-commandlinetools}}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
-if [[ $1 != start && -z "${JAVA_HOME:-}" ]]; then
+if [[ -z "${JAVA_HOME:-}" ]]; then
     JAVA_HOME="$(/usr/libexec/java_home -v '17+' 2>/dev/null)" ||
         fail 'Install JDK 17 or newer and set JAVA_HOME.'
     export JAVA_HOME
@@ -71,6 +71,7 @@ case "$1" in
         ensure_hardware_keyboard
         emulator="$ANDROID_HOME/emulator/emulator"
         [[ -x "$emulator" ]] || fail 'Run ./emulator setup first.'
+        ./gradlew :mobile:assembleDebug
         exec "$emulator" -avd "$avd" -no-snapshot-load -no-boot-anim -gpu auto
         ;;
     install)

@@ -1,5 +1,7 @@
 .PHONY: help install dev check test build start d1-migrate-local d1-migrate-remote deploy-worker android-build android-mobile-lint android-wear-lint emulator-setup emulator-start emulator-install
 
+android_sdk = $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(firstword $(wildcard $(HOME)/Library/Android/sdk /opt/homebrew/share/android-commandlinetools $(HOME)/Android/Sdk)))
+
 help:
 	@printf '%s\n' \
 	  'install              Install npm workspace dependencies' \
@@ -15,7 +17,7 @@ help:
 	  'android-mobile-lint  Lint the phone app' \
 	  'android-wear-lint    Lint the Wear OS app' \
 	  'emulator-setup       Install Android SDK packages and create the AVD' \
-	  'emulator-start       Start the Apple Silicon phone emulator' \
+	  'emulator-start       Build the phone APK and start the emulator' \
 	  'emulator-install     Build, install, and launch the phone app'
 
 install:
@@ -44,6 +46,8 @@ d1-migrate-remote:
 
 deploy-worker:
 	npx wrangler@4.170.0 deploy
+
+android-build android-mobile-lint android-wear-lint: export ANDROID_HOME := $(android_sdk)
 
 android-build:
 	cd apps/android && ./gradlew :mobile:assembleDebug :wear:assembleDebug

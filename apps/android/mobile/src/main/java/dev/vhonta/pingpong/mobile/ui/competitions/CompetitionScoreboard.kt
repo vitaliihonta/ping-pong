@@ -141,7 +141,7 @@ internal fun CompetitionScoreboard(
         }
         if (game.status == CompetitionGameStatus.Finished) {
             OutlinedButton(onClick = state::backToCompetition, enabled = !state.busy) {
-                Text("Close game and return to competition")
+                Text("Exit Game")
             }
         }
         OutlinedButton(onClick = state::refreshCompetition, enabled = !state.refreshingCompetition) { Text("Refresh game") }

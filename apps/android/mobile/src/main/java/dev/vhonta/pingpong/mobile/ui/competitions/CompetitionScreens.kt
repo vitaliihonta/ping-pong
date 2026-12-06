@@ -106,11 +106,10 @@ private fun CreateCompetitionForm(
 ) {
     var name by rememberSaveable(organizerId) { mutableStateOf("") }
     var choices by rememberSaveable(organizerId) { mutableStateOf(hashMapOf<String, Boolean>()) }
-    var includeOrganizer by rememberSaveable(organizerId) { mutableStateOf(true) }
-    fun isSelected(id: String) = id != organizerId && (choices[id] ?: (id in friendIds))
+    fun isSelected(id: String) = choices[id] ?: (id in friendIds)
     val participants = players.filter { it.id != organizerId }
     val selectedPlayers = players.filter { player ->
-        if (player.id == organizerId) includeOrganizer else isSelected(player.id)
+        player.id == organizerId || isSelected(player.id)
     }
     val (suggested, others) = participants.partition { it.id in friendIds }
     val roster = selectedPlayers.map { it.id }
@@ -136,20 +135,7 @@ private fun CreateCompetitionForm(
         val suggestion = "$matchup · $date"
         OutlinedButton(onClick = { name = suggestion }, enabled = !busy) { Text(suggestion) }
     }
-    Text("Choose at least two players")
-    Row(
-        modifier = Modifier.fillMaxWidth().toggleable(
-            value = includeOrganizer,
-            enabled = !busy,
-            role = Role.Checkbox,
-            onValueChange = { includeOrganizer = it },
-        ).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Checkbox(checked = includeOrganizer, onCheckedChange = null, enabled = !busy)
-        Text("Include me as a player")
-    }
+    Text("Choose other players")
     for ((label, group) in listOf("Suggested friends" to suggested, "Other players" to others)) {
         if (group.isEmpty()) continue
         if (suggested.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelLarge)

@@ -16,7 +16,6 @@ function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
   const friendships = useQuery(friendshipsQuery(organizerId));
   const [name, setName] = useState("");
   const [choices, setChoices] = useState(new Map<string, boolean>());
-  const [includeOrganizer, setIncludeOrganizer] = useState(true);
   const client = useQueryClient();
   const navigate = useNavigate();
   const roster = players.data?.players ?? [];
@@ -25,10 +24,9 @@ function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
       .filter(({ status }) => status === "friends")
       .map(({ playerId }) => playerId),
   );
-  const isSelected = (id: string) =>
-    id !== organizerId && (choices.get(id) ?? friendIds.has(id));
-  const selectedPlayers = roster.filter(({ id }) =>
-    id === organizerId ? includeOrganizer : isSelected(id),
+  const isSelected = (id: string) => choices.get(id) ?? friendIds.has(id);
+  const selectedPlayers = roster.filter(
+    ({ id }) => id === organizerId || isSelected(id),
   );
   const participants = roster.filter(({ id }) => id !== organizerId);
   const suggested = participants.filter(({ id }) => friendIds.has(id));
@@ -109,7 +107,7 @@ function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
           )}
           <fieldset disabled={create.isPending || friendships.isPending}>
             <legend className="mb-1 text-sm font-medium">
-              Choose at least two players
+              Choose other players
             </legend>
             {friendships.isPending && (
               <Loading>Loading roster suggestions…</Loading>
@@ -119,14 +117,6 @@ function CreateCompetitionForm({ organizerId }: { organizerId: string }) {
                 Friend suggestions are unavailable. Choose players below.
               </p>
             )}
-            <label className="mb-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2">
-              <input
-                type="checkbox"
-                checked={includeOrganizer}
-                onChange={(event) => setIncludeOrganizer(event.target.checked)}
-              />
-              Include me as a player
-            </label>
             {[
               { label: "Suggested friends", players: suggested },
               { label: "Other players", players: others },

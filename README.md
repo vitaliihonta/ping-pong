@@ -61,17 +61,18 @@ exact redirect URI `dev.vhonta.pingpong:/oauth/callback` under **Allowed
 redirect URIs** when configuring dynamic client registration. Save the application. This is a Cloudflare policy change
 and takes effect independently of Worker deploys.
 
-Check discovery before setting up the Android client. Replace the example
-hostname with the staging hostname.
+Check discovery on the phone app’s sign-in resource. For a staging build,
+replace the hostname with the staging hostname.
 
 ```sh
-curl -sS -i https://staging.example.com/.well-known/oauth-authorization-server
+curl -sS -i https://ping-pong.vhonta.dev/.well-known/cloudflare-access-protected-resource/api/session/access
 ```
 
-Expect a JSON response with authorization and token endpoints. A redirect to
-the Access login page means OAuth discovery is unavailable for that hostname.
-Check that Managed OAuth is enabled on the Access application that actually
-matches the staging hostname.
+Expect the response to name the protected resource and list an Access issuer
+in `authorization_servers`. Open that issuer’s `/.well-known/oauth-authorization-server`
+and verify it advertises registration, authorization, and token endpoints. If
+the resource response omits OAuth support, check the Access application that
+covers `/api/session/access`.
 
 For the phone check, sign in through the Android system browser using the
 authorization code flow with S256 PKCE and the staging API resource indicator.
@@ -94,7 +95,8 @@ origin and its Access application available for legacy clients.
    to its exact HTTPS origin without a trailing slash. Scope the staging
    Cloudflare Access application to `/auth/access` and `/api/session/access`,
    retain the approved-tester policy, and set
-   `APPLICATION_SESSION_ACCESS_AUD` to that application's audience. Enable
+   `APPLICATION_SESSION_ACCESS_AUD` to that application's audience. Set
+   `APPLICATION_SESSION_ACCESS_ISSUER` to the Access team’s HTTPS origin. Enable
    Managed OAuth for the Android callback and confirm that discovery and token
    exchange work for the resource `https://<staging-host>/api/session/access`.
 2. Set Worker secrets `APPLICATION_SESSION_KEY_ID`,
@@ -155,11 +157,11 @@ export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetool
 ./apps/android/emulator start
 ```
 
-Run the Coursier and SDK commands in each new terminal before direct Gradle or Android Make targets. Use `java -version` to verify the selected JDK.
+Run the Coursier command in each new terminal before building and use `java -version` to verify the selected JDK. The Android build and lint Make targets use `ANDROID_HOME` or `ANDROID_SDK_ROOT` when set and otherwise look in the standard Android Studio and Homebrew SDK locations. For direct Gradle commands, set `ANDROID_HOME` or configure `sdk.dir` in `apps/android/local.properties`.
 
 Setup creates `Ping_Pong_Dev_API_35`, a Pixel 6 with the Android 35 ARM64 system image and laptop keyboard input enabled. It installs SDK Platform 36 and Build Tools 35.0.0 for the app build. Android SDK Manager supplies the available revisions of the emulator, platform tools, and system image. The AVD keeps installed apps and sign-in state across launches.
 
-Every `emulator start` also ensures `hw.keyboard=yes` in the AVD configuration, so the Mac keyboard remains attached to the emulator.
+Every `emulator start` builds the current phone APK before booting and ensures `hw.keyboard=yes` in the AVD configuration so the Mac keyboard remains attached.
 
 After the home screen appears, open a second terminal and build, install, and launch the app.
 
@@ -191,7 +193,7 @@ make android-build        # phone and Wear OS debug APKs
 make android-mobile-lint  # phone lint
 make android-wear-lint    # Wear OS lint
 make emulator-setup       # install SDK packages and create the AVD
-make emulator-start       # start the phone emulator
+make emulator-start       # build the phone APK and start the emulator
 make emulator-install     # build, install, and launch the phone app
 ```
 

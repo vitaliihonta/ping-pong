@@ -294,7 +294,7 @@ function Scoreboard({
             disabled={rematch.isPending}
             onClick={() => navigate(competitionHref(competition.id))}
           >
-            Close game and return to competition
+            Exit Game
           </button>
         </div>
       )}
