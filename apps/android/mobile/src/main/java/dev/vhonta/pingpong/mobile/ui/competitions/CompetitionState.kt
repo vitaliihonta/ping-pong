@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import dev.vhonta.pingpong.mobile.data.competitions.Competition
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
+import dev.vhonta.pingpong.mobile.data.competitions.CorrectionAction
 import dev.vhonta.pingpong.mobile.data.competitions.PointAction
 
 internal class CompetitionState {
@@ -16,6 +17,9 @@ internal class CompetitionState {
     private var scoreboardRevision: Long? = null
     var pendingPoints by mutableStateOf<Map<String, PointAction>>(emptyMap())
     var savingPoint by mutableStateOf(false)
+    var pendingCorrections by mutableStateOf<Map<String, CorrectionAction>>(emptyMap())
+    var rejectedCorrectionVersions by mutableStateOf<Map<String, Long>>(emptyMap())
+    var savingCorrection by mutableStateOf(false)
 
     fun open(saved: Competition) {
         detail = saved
@@ -71,7 +75,8 @@ internal class CompetitionState {
         val current = detail ?: return
         if (current.summary.id != competitionId || !current.summary.isOpen) return
         val known = current.games.find { it.id == saved.id }
-        if (known != null && !saved.covers(known)) return
+        if (known != null && (!saved.covers(known) ||
+            (saved.history == null && known.history != null && saved.historyVersion == known.history.version))) return
         val games = if (known != null) {
             current.games.map { if (it.id == saved.id) saved else it }
         } else {
@@ -84,11 +89,17 @@ internal class CompetitionState {
         detail = null
         selectGame(null)
         pendingPoints = emptyMap()
+        pendingCorrections = emptyMap()
+        rejectedCorrectionVersions = emptyMap()
     }
 }
 
-private fun CompetitionGame.covers(previous: CompetitionGame): Boolean =
-    previous.status == CompetitionGameStatus.InProgress &&
+private fun CompetitionGame.covers(previous: CompetitionGame): Boolean {
+    if (historyVersion != null || previous.historyVersion != null) {
+        return (historyVersion ?: -1L) >= (previous.historyVersion ?: -1L)
+    }
+    return previous.status == CompetitionGameStatus.InProgress &&
         previous.scores.all { saved ->
             (scores.find { it.playerId == saved.playerId }?.points ?: -1) >= saved.points
         }
+}

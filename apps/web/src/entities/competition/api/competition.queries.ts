@@ -3,7 +3,7 @@ import {
   queryOptions,
   replaceEqualDeep,
 } from "@tanstack/react-query";
-import type { Competition } from "../model/competition";
+import { type Competition, coversGame } from "../model/competition";
 import { fetchCompetition, fetchCompetitions } from "./competition.client";
 
 export const competitionsQuery = queryOptions({
@@ -61,15 +61,7 @@ export const competitionQuery = (id: string, viewerId: string) =>
       const games = new Map(snapshot.games.map((game) => [game.id, game]));
       for (const saved of current.games) {
         const incoming = games.get(saved.id);
-        if (
-          !incoming ||
-          saved.status !== "in_progress" ||
-          saved.players.some(
-            ({ id, score }) =>
-              (incoming.players.find((player) => player.id === id)?.score ??
-                -1) < score,
-          )
-        ) {
+        if (!incoming || !coversGame(incoming, saved)) {
           games.set(saved.id, saved);
         }
       }

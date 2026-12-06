@@ -14,6 +14,8 @@ Consume the eligibility, target label and history sequence supplied by record-ga
 
 Apply only a current saved snapshot. A conflict refreshes eligibility and requires a new gesture. A timeout preserves the original identity for retry. Recompute terminal styling, elapsed time and switch-hands reminders with the existing scoreboard projection.
 
+Expose the saved game sequence as `historyVersion` on all game projections. Both clients use it to order game snapshots and write responses, including score decreases and reopened games. Eligible correction targets remain organizer-only.
+
 ## Risks / Trade-offs
 
 A winning-point undo changes several UI states → exercise finish, reopen and redo on both clients while the other client observes.

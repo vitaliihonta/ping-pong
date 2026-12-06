@@ -10,6 +10,8 @@ import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameSetup
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionRepository
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionSummary
+import dev.vhonta.pingpong.mobile.data.competitions.CorrectionAction
+import dev.vhonta.pingpong.mobile.data.competitions.CorrectionDirection
 import dev.vhonta.pingpong.mobile.data.competitions.PointAction
 import dev.vhonta.pingpong.mobile.data.network.ApiFailure
 import dev.vhonta.pingpong.mobile.ui.RequestState
@@ -41,6 +43,7 @@ internal class CompetitionScreenState(
         get() = savedCompetition.pendingPoints
         set(value) { savedCompetition.pendingPoints = value }
     val savingPoint get() = savedCompetition.savingPoint
+    val savingCorrection get() = savedCompetition.savingCorrection
     var refreshingCompetition by mutableStateOf(false)
         private set
     var competitionRefreshProblem by mutableStateOf<String?>(null)
@@ -63,6 +66,19 @@ internal class CompetitionScreenState(
         get() = competition?.games?.find { it.id == competitionGameId }
     val canRetryPoint: Boolean
         get() = competitionGameId in unconfirmedPoints
+    val pendingCorrection: CorrectionAction?
+        get() = savedCompetition.pendingCorrections[competitionGameId]
+
+    fun canCorrect(game: CompetitionGame): Boolean {
+        val current = competition ?: return false
+        return game.creatorId == session.account?.player?.id && current.summary.isOpen &&
+            current.games.none { it.rematchOfId == game.id }
+    }
+
+    fun correctionTarget(game: CompetitionGame, direction: CorrectionDirection) =
+        game.history?.takeIf {
+            canCorrect(game) && it.version != savedCompetition.rejectedCorrectionVersions[game.id]
+        }?.target(direction)
 
     fun openCompetition(id: String) = requests.run {
         val saved = session.authenticated { repository.competition(it, id) }
@@ -325,6 +341,53 @@ internal class CompetitionScreenState(
             throw error
         } finally {
             savedCompetition.savingPoint = false
+        }
+    }
+
+    fun correctCompetitionGame(displayed: CompetitionGame, direction: CorrectionDirection) {
+        val game = competitionGame ?: return
+        val history = displayed.history ?: return
+        val target = correctionTarget(displayed, direction) ?: return
+        if (game.id != displayed.id || game.history?.version != history.version ||
+            pendingCorrection != null || canRetryPoint) return
+        sendCorrection(game.id, CorrectionAction(direction, UUID.randomUUID().toString(), history.version, target))
+    }
+
+    fun retryCompetitionCorrection() {
+        val game = competitionGame ?: return
+        val action = pendingCorrection ?: return
+        sendCorrection(game.id, action)
+    }
+
+    private fun sendCorrection(gameId: String, action: CorrectionAction) = requests.run(
+        fallback = "Could not confirm the correction. Retry the same correction.",
+    ) {
+        val current = competition ?: return@run
+        val game = competitionGame ?: return@run
+        if (game.id != gameId || !canCorrect(game)) return@run
+        savedCompetition.savingCorrection = true
+        savedCompetition.pendingCorrections += gameId to action
+        try {
+            val saved = session.authenticated { repository.correctGame(it, current.summary.id, gameId, action) }
+            refreshAfterWrite(current.summary.id, saved)
+            savedCompetition.rejectedCorrectionVersions -= gameId
+            savedCompetition.pendingCorrections -= gameId
+        } catch (error: ApiFailure) {
+            if (error.status in 400..499 || error.requiresSignIn) {
+                savedCompetition.pendingCorrections -= gameId
+                if (error.code == "STALE_GAME_HISTORY" || error.code == "GAME_HISTORY_LOCKED") {
+                    savedCompetition.rejectedCorrectionVersions += gameId to action.expectedSequence
+                }
+            }
+            requestCompetitionRefresh()
+            throw error
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            requestCompetitionRefresh()
+            throw error
+        } finally {
+            savedCompetition.savingCorrection = false
         }
     }
 

@@ -37,8 +37,35 @@ internal data class CompetitionGame(
     val endedAt: String?,
     val rematchOfId: String?,
     val createdRevision: Long?,
+    val historyVersion: Long?,
+    val history: GameHistory?,
 )
 
 internal data class CompetitionGameSetup(val firstPlayerId: String, val secondPlayerId: String, val target: Int)
 
 internal data class PointAction(val playerId: String, val actionId: String)
+
+internal enum class CorrectionDirection(val endpoint: String, val label: String) {
+    Undo("undo", "Undo"),
+    Redo("redo", "Redo"),
+}
+
+internal data class CorrectionTarget(val targetId: String, val label: String)
+
+internal data class GameHistory(
+    val version: Long,
+    val undo: CorrectionTarget?,
+    val redo: CorrectionTarget?,
+) {
+    fun target(direction: CorrectionDirection) = when (direction) {
+        CorrectionDirection.Undo -> undo
+        CorrectionDirection.Redo -> redo
+    }
+}
+
+internal data class CorrectionAction(
+    val direction: CorrectionDirection,
+    val actionId: String,
+    val expectedSequence: Long,
+    val target: CorrectionTarget,
+)
