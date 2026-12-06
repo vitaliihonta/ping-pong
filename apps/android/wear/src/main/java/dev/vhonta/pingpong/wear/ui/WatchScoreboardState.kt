@@ -23,12 +23,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 internal data class WatchInvitation(val id: String, val phoneId: String, val game: WatchGame?, val name: String?)
+private const val REFRESHING_SCORE = "Refreshing score…"
 
 internal class WatchScoreboardState(
     private val scope: CoroutineScope,
     private val phone: ScoreboardPhoneClient,
     private val invitations: InvitationPhoneClient,
     private val commandStore: PendingWatchCommandStore,
+    private val onVoiceSaved: () -> Unit,
 ) {
     var created by mutableStateOf<WatchGame?>(null)
         private set
@@ -60,6 +62,12 @@ internal class WatchScoreboardState(
         get() = pending?.command?.game?.takeIf { it.accountId == accountId }
     val canWrite get() = connection == null && !busy && pending == null
     val canRetry get() = connection == null && !busy && pendingGame == selected && pendingGame != null
+    val voiceGame: WatchGame?
+        get() = snapshot?.takeIf {
+            it.organizer && it.game == selected && it.game.accountId == accountId &&
+                (connection == null || connection == REFRESHING_SCORE) &&
+                (it.canScore || it.undo != null || it.redo != null)
+        }?.game
 
     fun start() {
         if (poll?.isActive == true) return
@@ -224,15 +232,16 @@ internal class WatchScoreboardState(
     }
 
     fun award(displayed: WatchSnapshot, playerId: String) {
-        if (displayed != snapshot || !displayed.canScore || displayed.players.none { it.id == playerId }) return
         submit(displayed, WatchCommandKind.Point, playerId)
     }
 
     fun correct(displayed: WatchSnapshot, kind: WatchCommandKind) {
-        if (displayed != snapshot) return
-        val target = correctionTarget(displayed, kind) ?: return
-        val version = displayed.historyVersion ?: return
-        submit(displayed, kind, target.targetId, version)
+        submit(displayed, kind)
+    }
+
+    fun submitVoice(game: WatchGame, command: VoiceCommand): Boolean {
+        val displayed = snapshot ?: return false
+        return voiceGame == game && submit(displayed, command.kind, command.playerId, voice = true)
     }
 
     fun correctionTarget(displayed: WatchSnapshot, kind: WatchCommandKind) =
@@ -243,17 +252,36 @@ internal class WatchScoreboardState(
             WatchCommandKind.Point -> null
         }
 
-    private fun submit(displayed: WatchSnapshot, kind: WatchCommandKind, targetId: String, version: Long? = null) {
-        val device = phoneId ?: return
-        if (!canWrite || displayed.game != selected || displayed.game.accountId != accountId) return
+    private fun submit(
+        displayed: WatchSnapshot,
+        kind: WatchCommandKind,
+        playerId: String? = null,
+        voice: Boolean = false,
+    ): Boolean {
+        val device = phoneId ?: return false
+        if (!canWrite || displayed != snapshot || !displayed.organizer || displayed.game != selected ||
+            displayed.game.accountId != accountId
+        ) return false
+
+        val targetId: String
+        val version: Long?
+        if (kind == WatchCommandKind.Point) {
+            if (!displayed.canScore || playerId == null || displayed.players.none { it.id == playerId }) return false
+            targetId = playerId
+            version = null
+        } else {
+            targetId = correctionTarget(displayed, kind)?.targetId ?: return false
+            version = displayed.historyVersion ?: return false
+        }
         val command = WatchCommand(displayed.game, UUID.randomUUID().toString(), kind, targetId, version)
-        val unconfirmed = PendingWatchCommand(device, command)
+        val unconfirmed = PendingWatchCommand(device, command, voice)
         if (!commandStore.save(unconfirmed)) {
             feedback = "Could not save the score action. Try again."
-            return
+            return false
         }
         pending = unconfirmed
         send(unconfirmed, automatic = false)
+        return true
     }
 
     fun retry() {
@@ -273,6 +301,14 @@ internal class WatchScoreboardState(
                     "saved" -> {
                         if (reply.optString("actionId") == unconfirmed.command.actionId) {
                             clearPending()
+                            if (unconfirmed.voice) {
+                                feedback = when (unconfirmed.command.kind) {
+                                    WatchCommandKind.Point -> "Point saved"
+                                    WatchCommandKind.Undo -> "Point undone"
+                                    WatchCommandKind.Redo -> "Point restored"
+                                }
+                                onVoiceSaved()
+                            }
                         } else uncertain(automatic)
                     }
                     "invalid", "missing", "rejected" -> {
@@ -295,7 +331,7 @@ internal class WatchScoreboardState(
                 uncertain(automatic)
             } finally {
                 busy = false
-                if (connection == null) connection = "Refreshing score…"
+                if (connection == null) connection = REFRESHING_SCORE
                 refresh.trySend(Unit)
             }
         }
