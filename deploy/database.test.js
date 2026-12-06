@@ -12,6 +12,10 @@ import { queries } from "../apps/backend/src/infrastructure/database/schema.ts";
 
 import { avatarHostname, fetchAvatar } from "./avatar-gateway.js";
 import { d1Hostname, fetchD1 } from "./d1-gateway.js";
+import {
+  assertGameHistory,
+  checkGameHistoryApi,
+} from "./game-history.test-support.js";
 
 function executeLocally(database, query) {
   return executeD1(query, async (url, options) => {
@@ -676,7 +680,14 @@ test("NestJS player and competition API persists and authorizes requests through
     data: { creatorScore: 11, opponentScore: 0 },
     status: 404,
   });
-  await checkCompetitionApi(request, { alex, sam, pat, alexId, samId, patId });
+  await checkCompetitionApi(database, request, {
+    alex,
+    sam,
+    pat,
+    alexId,
+    samId,
+    patId,
+  });
   await checkInvitationLimit(request, { alex, sam, alexId, samId });
   await checkFriendshipApi(request, { alex, sam, pat, alexId, samId, patId });
   const sharp = (await import("sharp")).default;
@@ -916,6 +927,21 @@ test("NestJS player and competition API persists and authorizes requests through
   await assert.rejects(refresh.renew(remaining, randomUUID(), now + 2), {
     status: 401,
   });
+  await checkGameHistoryApi({
+    database,
+    appUrl,
+    fetchHttp,
+    organizer: { email: alex, id: alexId },
+    opponent: { email: sam, id: samId },
+    owner: { email: pat, id: patId },
+    async issueSession(email) {
+      const { session, player, expiresAt } = await bootstrap.bootstrap(email);
+      return issueAccessToken(
+        { id: session, playerId: player.id, expiresAt },
+        now,
+      ).token;
+    },
+  });
 });
 
 test("the private D1 batch validates requests and rolls back a failed batch", async (t) => {
@@ -1045,6 +1071,7 @@ async function checkInvitationLimit(request, { alex, sam, alexId, samId }) {
 }
 
 async function checkCompetitionApi(
+  database,
   request,
   { alex, sam, pat, alexId, samId, patId },
 ) {
@@ -1346,4 +1373,5 @@ async function checkCompetitionApi(
   await createGame(11, 409);
   await rematch(finished21, { status: 409, code: "COMPETITION_ENDED" });
   await point(abandoned, samId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });
+  await assertGameHistory(database, ended);
 }

@@ -3,11 +3,17 @@ import { Inject, Injectable } from "@nestjs/common";
 import { apiError } from "../api-errors.ts";
 import { publicPlayer } from "../players/player.view.ts";
 import {
+  applyCorrection,
+  correctionTargets,
+  correctionView,
+} from "./game-corrections.ts";
+import {
   type CompetitionGameRow,
   type CompetitionRow,
   CompetitionsDao,
   type RosterRow,
 } from "./persistence/competitions.dao.ts";
+import type { CorrectionOperation } from "./persistence/game-history.queries.ts";
 
 function competitionView(row: CompetitionRow, roster: RosterRow[]) {
   return {
@@ -63,6 +69,27 @@ function requireCompetition(
   return competition;
 }
 
+function requireGame<Game extends CompetitionGameRow>(game: Game | undefined) {
+  if (!game) {
+    throw apiError(
+      404,
+      "COMPETITION_GAME_NOT_FOUND",
+      "The game does not exist in this competition.",
+    );
+  }
+  return game;
+}
+
+function requireGameOrganizer(game: CompetitionGameRow, playerId: string) {
+  if (game.creator_id !== playerId) {
+    throw apiError(
+      403,
+      "NOT_GAME_ORGANIZER",
+      "Only the game organizer can do this.",
+    );
+  }
+}
+
 function requireOrganizer(competition: CompetitionRow, playerId: string) {
   if (competition.organizer_id !== playerId) {
     throw apiError(
@@ -73,17 +100,56 @@ function requireOrganizer(competition: CompetitionRow, playerId: string) {
   }
 }
 
+function requireMatchingCorrection(
+  action: { kind: string; request_json: string },
+  kind: CorrectionOperation["kind"],
+  request: string,
+) {
+  if (action.kind !== kind || action.request_json !== request) {
+    throw apiError(
+      409,
+      "CORRECTION_ACTION_CONFLICT",
+      "This action ID was already used for a different request.",
+    );
+  }
+}
+
+function correctionLocked() {
+  return apiError(
+    409,
+    "GAME_HISTORY_LOCKED",
+    "This game is locked for corrections.",
+  );
+}
+
+function staleCorrection() {
+  return apiError(
+    409,
+    "STALE_GAME_HISTORY",
+    "Refresh the game before correcting it.",
+  );
+}
+
 @Injectable()
 export class CompetitionsService {
   constructor(@Inject(CompetitionsDao) private readonly dao: CompetitionsDao) {}
 
-  async detail(id: string) {
-    const { competition, roster, games } = await this.dao.detail(id);
+  async detail(id: string, viewerId: string | null = null) {
+    const { competition, roster, games, commands } = await this.dao.detail(
+      id,
+      viewerId,
+    );
     const saved = requireCompetition(competition);
+    const commandsByGame = Map.groupBy(commands, (command) => command.game_id);
     return {
       ...competitionView(saved, roster),
       revision: saved.revision,
-      games: games.map(gameView),
+      games: games.map((game) => ({
+        ...gameView(game),
+        ...(game.creator_id === viewerId && {
+          history: correctionView(game, commandsByGame.get(game.id) ?? []),
+        }),
+      })),
     };
   }
 
@@ -157,25 +223,16 @@ export class CompetitionsService {
   }
 
   async rematch(playerId: string, id: string, gameId: string) {
-    const { competition, game } = await this.dao.findWithGame(id, gameId);
+    const { competition, game: found } = await this.dao.findWithGame(
+      id,
+      gameId,
+    );
     const savedCompetition = requireCompetition(competition);
     if (savedCompetition.ended_at !== null) {
       throw apiError(409, "COMPETITION_ENDED", "The competition has ended.");
     }
-    if (!game) {
-      throw apiError(
-        404,
-        "COMPETITION_GAME_NOT_FOUND",
-        "The game does not exist in this competition.",
-      );
-    }
-    if (game.creator_id !== playerId) {
-      throw apiError(
-        403,
-        "NOT_GAME_ORGANIZER",
-        "Only the game organizer can do this.",
-      );
-    }
+    const game = requireGame(found);
+    requireGameOrganizer(game, playerId);
     if (
       game.creator_id !== game.first_player_id &&
       game.creator_id !== game.second_player_id
@@ -222,6 +279,16 @@ export class CompetitionsService {
       rematchOfId,
     });
     if (!game) {
+      if (
+        rematchOfId &&
+        (await this.dao.find(competitionId))?.ended_at === null
+      ) {
+        throw apiError(
+          409,
+          "GAME_NOT_FINISHED",
+          "Finish the game before starting a rematch.",
+        );
+      }
       throw apiError(409, "COMPETITION_ENDED", "The competition has ended.");
     }
     return { body: gameView(game), revision };
@@ -233,22 +300,13 @@ export class CompetitionsService {
     gameId: string,
     input: { playerId: string; actionId: string },
   ) {
-    const { competition, game } = await this.dao.findWithGame(id, gameId);
-    const savedCompetition = requireCompetition(competition);
-    if (!game) {
-      throw apiError(
-        404,
-        "COMPETITION_GAME_NOT_FOUND",
-        "The game does not exist in this competition.",
-      );
-    }
-    if (game.creator_id !== callerId) {
-      throw apiError(
-        403,
-        "NOT_GAME_ORGANIZER",
-        "Only the game organizer can do this.",
-      );
-    }
+    const { competition, game: found } = await this.dao.findWithGame(
+      id,
+      gameId,
+    );
+    requireCompetition(competition);
+    const game = requireGame(found);
+    requireGameOrganizer(game, callerId);
     const playerId = input.playerId.toLowerCase();
     const actionId = input.actionId.toLowerCase();
     if (
@@ -265,7 +323,7 @@ export class CompetitionsService {
     const { action, updated, revision } = await this.dao.recordPoint({
       competitionId: id,
       gameId,
-      creatorId: callerId,
+      actorId: callerId,
       playerId,
       actionId,
     });
@@ -276,7 +334,10 @@ export class CompetitionsService {
         "This game is no longer in progress.",
       );
     }
-    if (action.player_id !== playerId) {
+    if (
+      action.kind !== "award_point" ||
+      action.request_json !== JSON.stringify({ playerId })
+    ) {
       throw apiError(
         409,
         "POINT_ACTION_CONFLICT",
@@ -284,6 +345,74 @@ export class CompetitionsService {
       );
     }
     return { body: gameView(updated), revision };
+  }
+
+  async correct(
+    actorId: string,
+    competitionId: string,
+    gameId: string,
+    kind: CorrectionOperation["kind"],
+    input: { actionId: string; expectedSequence: number; targetId: string },
+  ) {
+    const operation = {
+      actorId,
+      competitionId,
+      gameId,
+      kind,
+      actionId: input.actionId.toLowerCase(),
+      targetId: input.targetId.toLowerCase(),
+      expectedSequence: input.expectedSequence,
+      occurredAt: new Date().toISOString(),
+    };
+    const request = JSON.stringify({
+      expectedSequence: operation.expectedSequence,
+      targetId: operation.targetId,
+    });
+    const saved = await this.dao.findCorrection(operation);
+    requireCompetition(saved.competition);
+    const game = requireGame(saved.game);
+    requireGameOrganizer(game, actorId);
+    if (saved.action) {
+      requireMatchingCorrection(saved.action, kind, request);
+      return {
+        body: {
+          ...gameView(game),
+          history: correctionView(game, saved.commands),
+        },
+        revision: undefined,
+      };
+    }
+    if (game.corrections_locked) {
+      throw correctionLocked();
+    }
+    const target = correctionTargets(saved.commands)[kind];
+    if (
+      game.history_version !== operation.expectedSequence ||
+      target?.command_id !== operation.targetId
+    ) {
+      throw staleCorrection();
+    }
+
+    const { projection, outcome } = applyCorrection(game, target, kind);
+    const result = await this.dao.correctGame(
+      operation,
+      request,
+      projection,
+      outcome,
+    );
+    const updated = requireGame(result.game);
+    if (!result.action) {
+      if (updated.corrections_locked) throw correctionLocked();
+      throw staleCorrection();
+    }
+    requireMatchingCorrection(result.action, kind, request);
+    return {
+      body: {
+        ...gameView(updated),
+        history: correctionView(updated, result.commands),
+      },
+      revision: result.revision,
+    };
   }
 
   async abandon(organizerId: string, id: string, gameId: string) {

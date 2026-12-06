@@ -18,8 +18,6 @@ A player holding a paddle should be able to record successive rallies without op
 
 ### Modified Capabilities
 
-
-
 ## Impact
 
 The feasibility trial can begin independently. Integration uses `add-wear-game-scoreboard` for authenticated actions through the phone. Web and backend consume the same saved points and corrections.

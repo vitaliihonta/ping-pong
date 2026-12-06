@@ -18,8 +18,6 @@ A saved score cannot explain a comeback or a disputed last point. Players need r
 
 ### Modified Capabilities
 
-
-
 ## Impact
 
 Builds on `assign-game-organizers`. NestJS and D1 supply the common contract for web, phone and watch. Achievement definitions and presentation are future work.

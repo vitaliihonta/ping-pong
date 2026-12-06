@@ -13,8 +13,6 @@ An organizer who spots a mistake on another device needs to correct the same sav
 
 ### New Capabilities
 
-
-
 ### Modified Capabilities
 
 - `competitions` gains shared correction controls on web and phone.

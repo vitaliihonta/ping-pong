@@ -18,6 +18,12 @@ Add undo/redo mutations scoped by competition and game, accepting action ID, exp
 
 Undo removes the latest effective reversible command from the scoring projection, redo reapplies the most recently undone command, and a fresh action clears the redo branch. Keep correction and derived outcome events linked. Restore original terminal time on redo, clear it on reopen. Derive achievements from effective awards, with replay able to reproduce every intermediate revision.
 
+## Correction API
+
+The competition detail response includes a `history` object on games created by the signed-in player. It contains `version`, the latest event sequence, and `undo` and `redo`, each either `null` or an object with `targetId` and `label`. A closed competition or saved rematch makes both directions unavailable.
+
+Send `actionId`, `expectedSequence` and `targetId` to `POST /api/competitions/:id/games/:gameId/undo` or `/redo`. A successful request returns the saved game and its current `history`. An identical retry also returns the current saved game without advancing the history or revision. Refresh competition detail after `STALE_GAME_HISTORY` or `GAME_HISTORY_LOCKED`.
+
 ## D1 schema
 
 A command identifies one accepted action within a game. Events describe everything that action changed. A winning award inserts one command and two events in the same commit. Undo and redo reference the original reversible command in that game.

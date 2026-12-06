@@ -17,8 +17,6 @@ The existing invitation handoff opens a game on the phone. Players want to follo
 
 ### Modified Capabilities
 
-
-
 ## Impact
 
 Extends the Data Layer handoff in `improve-competition-game-experience` and consumes `assign-game-organizers` and `record-game-event-history`. Android phone owns authentication. Web reflects saved watch changes through its existing revision flow.
