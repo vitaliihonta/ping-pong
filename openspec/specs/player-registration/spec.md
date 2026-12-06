@@ -8,7 +8,7 @@ Let approved friends establish a player profile and find each other across the m
 
 ### Requirement: Private sign-in
 
-The system SHALL require an authenticated, approved account to access registration and require a registered profile to access player and game data.
+The system SHALL require Cloudflare-confirmed approval and verified identity to establish a new Ping Pong session. It SHALL require a registered profile and a valid Ping Pong session for player and game data. Removing Cloudflare approval SHALL prevent a new sign-in. Existing sessions SHALL continue to follow Ping Pong's expiry and revocation rules.
 
 #### Scenario: Approved tester signs in
 
@@ -17,12 +17,18 @@ The system SHALL require an authenticated, approved account to access registrati
 
 #### Scenario: Access checks fail
 
-- **WHEN** an anonymous or unapproved caller requests app data, or an approved account without a profile requests the directory or games
+- **WHEN** a caller without a valid application session or an approved account without a profile requests the directory or games
 - **THEN** the system denies access to that data
+
+#### Scenario: Cloudflare approval is removed during an application session
+
+- **WHEN** a player loses Cloudflare approval after Ping Pong has established their session
+- **THEN** the player cannot establish a new session through Cloudflare
+- **AND** the existing session continues until Ping Pong expires or revokes it
 
 ### Requirement: Register one player profile
 
-An approved, signed-in account SHALL be able to register one player profile with a nonblank display name and an email matching its verified sign-in identity through the web app or native Android app. The system SHALL assign a server-generated unique UUID and store the verified email from the authenticated account as a private field and enforce one profile per normalized email. The player's own profile SHALL include that email.
+An approved, signed-in account SHALL be able to register one player profile with a nonblank display name and an email matching its Cloudflare-confirmed identity through the web or native Android app. The system SHALL assign a server-generated unique UUID, store the verified email privately, and enforce one profile per normalized email. The player's own profile SHALL include that email.
 
 #### Scenario: Registration succeeds
 
