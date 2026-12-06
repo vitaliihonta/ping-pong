@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 internal val applicationSessions = BuildConfig.APPLICATION_SESSION_ORIGIN.isNotEmpty()
-internal val apiOrigin = BuildConfig.APPLICATION_SESSION_ORIGIN.ifEmpty { "https://ping-pong.vhonta.workers.dev" }
+internal val apiOrigin = BuildConfig.APPLICATION_SESSION_ORIGIN.ifEmpty { "https://ping-pong.vhonta.dev" }
 
 internal class ApiFailure(
     val status: Int,
