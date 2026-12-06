@@ -20,8 +20,8 @@
 
 ## 4. Wear OS handoff
 
-- [ ] 4.1 Mirror the pending reference to a paired watch and implement the phone-side handoff with recipient verification. Verify success, unpaired or unreachable phone, account mismatch, and clearing the watch state after dismissal. Run Wear debug assembly and lint.
+- [x] 4.1 Mirror the pending reference to a paired watch and implement the phone-side handoff with recipient verification. Verify success, unpaired or unreachable phone, account mismatch, and clearing the watch state after dismissal. Run Wear debug assembly and lint.
 
 ## 5. Cross-device verification
 
-- [ ] 5.1 Apply the migration in staging before the API rollout. With two approved players, verify that a web organizer's rematch moves the Android participant, that an Android-created game notifies an invited web player elsewhere in the app, and that a watch handoff opens that player's game on the phone.
+- [x] 5.1 Apply the migration in staging before the API rollout. With two approved players, verify that a web organizer's rematch moves the Android participant, that an Android-created game notifies an invited web player elsewhere in the app, and that a watch handoff opens that player's game on the phone.

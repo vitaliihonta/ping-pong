@@ -9,13 +9,13 @@
 
 ## 2. Cloudflare Worker and deployment boundaries
 
-- [ ] 2.1 Stage the new app origin and path-scoped Access bootstrap beside the legacy origin. Verify approved and rejected sign-in, Android Managed OAuth discovery and exchange, the static web entry point, and the legacy client's health check.
+- [x] 2.1 Stage the new app origin and path-scoped Access bootstrap beside the legacy origin. Verify approved and rejected sign-in, Android Managed OAuth discovery and exchange, the static web entry point, and the legacy client's health check.
 - [x] 2.2 Route app-session requests to the private NestJS container and enforce the web origin policy. Add Worker coverage for anonymous access, untrusted identity headers, off-origin cookie mutations, and reachable public assets while data and gateway routes stay private.
 - [x] 2.3 Authorize competition event streams through NestJS and cap the relay lease. Verify valid streams, expiry and reconnect, rejection after revocation, and absence of events before authorization.
 
 ## 3. React web
 
-- [ ] 3.1 Implement explicit sign-in, first-party cookies, session restoration and cross-tab refresh coordination. Verify reload and restart, a pair of tab refreshes, and cookie attributes in a desktop browser and Safari on iPhone.
+- [x] 3.1 Implement explicit sign-in, first-party cookies, session restoration and cross-tab refresh coordination. Verify reload and restart, a pair of tab refreshes, and cookie attributes in a desktop browser and Safari on iPhone.
 - [x] 3.2 Integrate renewal with shared HTTP and live subscriptions. Verify a missed renewal response and temporary outage recover, that data and streams resume, and that failed mutations are retried only after a pre-handler authentication rejection.
 - [x] 3.3 Integrate local and server sign-out. Verify an offline logout stays locally signed out after reload, private state clears across tabs, and a completed logout stops restoration.
 
@@ -26,4 +26,4 @@
 
 ## 5. Staging and rollout verification
 
-- [ ] 5.1 Apply the migration, document the Access policy and signing-key setup, and verify the legacy rollback path. With an approved browser user and Android tester, exercise application renewal after Access expiry, competition stream reconnect, sign-out on one device, and expiry at the seven-day deadline using a staging clock or shortened test lifetime.
+- [x] 5.1 Apply the migration, document the Access policy and signing-key setup, and verify the legacy rollback path. With an approved browser user and Android tester, exercise application renewal after Access expiry, competition stream reconnect, sign-out on one device, and expiry at the seven-day deadline using a staging clock or shortened test lifetime.
