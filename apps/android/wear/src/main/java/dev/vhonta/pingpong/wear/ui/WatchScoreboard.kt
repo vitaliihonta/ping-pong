@@ -1,114 +1,256 @@
 package dev.vhonta.pingpong.wear.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.material3.Button
+import androidx.wear.compose.foundation.pager.VerticalPager
+import androidx.wear.compose.foundation.pager.rememberPagerState
+import androidx.wear.compose.material3.AnimatedPage
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.PagerScaffoldDefaults
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.VerticalPageIndicator
 import dev.vhonta.pingpong.scoreboard.WatchCommandKind
+import dev.vhonta.pingpong.scoreboard.WatchGame
+import dev.vhonta.pingpong.scoreboard.WatchPlayer
+import dev.vhonta.pingpong.scoreboard.WatchSnapshot
 
 @Composable
 internal fun WatchScoreboard(state: WatchScoreboardState) {
     val game = state.selected
-    val snapshot = state.snapshot
-    val invitation = state.invitation
-    val connection = state.connection
     BackHandler(enabled = game != null, onBack = state::showOffers)
 
     key(game) {
-        ScalingLazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            autoCentering = null,
-        ) {
-            if (connection != null) item { StatusText(connection) }
-            if (game == null) {
-                val created = state.created
-                val pending = state.pendingGame
-                if (connection == null && created == null && invitation == null && pending == null) {
-                    item { StatusText("No paired games") }
-                }
-                if (created != null && connection == null) {
-                    item { StatusText("Game you started") }
-                    item { ScoreButton("View game", enabled = !state.busy) { state.select(created) } }
-                }
-                if (invitation != null && (connection == null || invitation.game == null)) {
-                    item { StatusText(invitation.name?.let { "Invitation to $it" } ?: "Game invitation") }
-                    if (invitation.game != null && connection == null) {
-                        item { ScoreButton("View game", enabled = !state.busy) { state.select(invitation.game) } }
-                    }
-                    item { ScoreButton("Open on phone", enabled = !state.busy) { state.openOnPhone(invitation) } }
-                }
-                if (connection == null && pending != null && pending != created && pending != invitation?.game) {
-                    item { ScoreButton("Resume score change", enabled = !state.busy) { state.select(pending) } }
-                }
-            } else {
-                if (snapshot != null) {
-                    snapshot.players.forEach { player ->
-                        item(key = player.id) {
-                            if (snapshot.canScore && state.pendingGame == null) {
-                                Button(
-                                    onClick = { state.award(snapshot, player.id) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    enabled = state.canWrite,
-                                    label = { Text("${player.name}  ${player.score}") },
-                                    secondaryLabel = { Text("+1") },
-                                )
-                            } else {
-                                Text("${player.name}  ${player.score}", style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                    }
-                    snapshot.result?.let { result -> item { StatusText(result) } }
-                    if (!snapshot.organizer) item { StatusText("View only") }
-                    if (state.pendingGame == game) {
-                        item { ScoreButton("Retry same action", state.canRetry, state::retry) }
-                    } else {
-                        state.correctionTarget(snapshot, WatchCommandKind.Undo)?.let { target ->
-                            item { ScoreButton("Undo · ${target.label}", state.canWrite) { state.correct(snapshot, WatchCommandKind.Undo) } }
-                        }
-                        state.correctionTarget(snapshot, WatchCommandKind.Redo)?.let { target ->
-                            item { ScoreButton("Redo · ${target.label}", state.canWrite) { state.correct(snapshot, WatchCommandKind.Redo) } }
-                        }
-                    }
-                }
-                if (invitation != null && invitation.game == game && connection == null) {
-                    item { ScoreButton("Open on phone", enabled = !state.busy) { state.openOnPhone(invitation) } }
-                }
-                item { ScoreButton("Games", enabled = !state.busy, onClick = state::showOffers) }
+        if (game == null) WatchGameOffers(state) else WatchGamePages(game, state)
+    }
+}
+
+@Composable
+private fun WatchGameOffers(state: WatchScoreboardState) {
+    val connection = state.connection
+    val created = state.created
+    val pending = state.pendingGame
+    val invitation = state.invitation
+
+    ScalingLazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        autoCentering = null,
+    ) {
+        if (connection != null) item { StatusText(connection) }
+        if (connection == null && created == null && invitation == null && pending == null) {
+            item { StatusText("No paired games") }
+        }
+        if (created != null && connection == null) {
+            item { StatusText("Game you started") }
+            item { ScoreButton("View game", enabled = !state.busy) { state.select(created) } }
+        }
+        if (invitation != null && (connection == null || invitation.game == null)) {
+            item { StatusText(invitation.name?.let { "Invitation to $it" } ?: "Game invitation") }
+            if (invitation.game != null && connection == null) {
+                item { ScoreButton("View game", enabled = !state.busy) { state.select(invitation.game) } }
             }
-            state.feedback?.let { feedback -> item { StatusText(feedback) } }
+            item { ScoreButton("Open on phone", enabled = !state.busy) { state.openOnPhone(invitation) } }
+        }
+        if (connection == null && pending != null && pending != created && pending != invitation?.game) {
+            item { ScoreButton("Resume score change", enabled = !state.busy) { state.select(pending) } }
+        }
+        state.feedback?.let { feedback -> item { StatusText(feedback) } }
+    }
+}
+
+@Composable
+private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState) {
+    val pagerState = rememberPagerState(pageCount = { 2 })
+    val snapshot = state.snapshot
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        VerticalPager(
+            state = pagerState,
+            flingBehavior = PagerScaffoldDefaults.snapWithSpringFlingBehavior(state = pagerState),
+        ) { page ->
+            AnimatedPage(pageIndex = page, pagerState = pagerState) {
+                if (page == 0) {
+                    if (snapshot == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            StatusText(state.connection ?: "Loading game…", Modifier.fillMaxWidth(0.7f))
+                        }
+                    } else {
+                        PointsPage(snapshot, state)
+                    }
+                } else {
+                    ManagementPage(game, snapshot, state)
+                }
+            }
+        }
+        VerticalPageIndicator(pagerState = pagerState, modifier = Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+@Composable
+private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState) {
+    // The viewer is either the game's organizer or its opponent. Keep their sides fixed on both watches.
+    val viewerIndex = snapshot.players.indexOfFirst { it.id == snapshot.game.accountId }
+    val expectedViewerIndex = if (snapshot.organizer) 0 else 1
+    val players = if (viewerIndex >= 0 && viewerIndex != expectedViewerIndex) {
+        snapshot.players.asReversed()
+    } else {
+        snapshot.players
+    }
+    val colors = MaterialTheme.colorScheme
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(Modifier.fillMaxSize().clip(CircleShape)) {
+            players.forEachIndexed { index, player ->
+                PlayerHalf(
+                    player = player,
+                    background = if (index == 0) colors.primaryContainer else colors.tertiaryContainer,
+                    foreground = if (index == 0) colors.onPrimaryContainer else colors.onTertiaryContainer,
+                    modifier = Modifier.weight(1f),
+                    showPointControl = snapshot.canScore,
+                    enabled = state.canWrite,
+                    onPoint = { state.award(snapshot, player.id) },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun StatusText(text: String) {
+private fun PlayerHalf(
+    player: WatchPlayer,
+    background: Color,
+    foreground: Color,
+    modifier: Modifier,
+    showPointControl: Boolean,
+    enabled: Boolean,
+    onPoint: () -> Unit,
+) {
+    val input = if (showPointControl) {
+        Modifier.clickable(
+            enabled = enabled,
+            role = Role.Button,
+            onClickLabel = "Add one point for ${player.name}",
+            onClick = onPoint,
+        )
+    } else {
+        Modifier
+    }
+    val score = player.score.toString()
+
+    Column(
+        modifier = modifier.fillMaxSize().background(background).then(input).padding(horizontal = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            player.name, color = foreground, style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            score, color = foreground, textAlign = TextAlign.Center, maxLines = 1,
+            style = if (score.length <= 2) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displaySmall,
+        )
+        if (showPointControl) {
+            Text("+1", color = foreground.copy(alpha = if (enabled) 1f else 0.5f), style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+@Composable
+private fun ManagementPage(game: WatchGame, snapshot: WatchSnapshot?, state: WatchScoreboardState) {
+    val invitation = state.invitation
+    val connection = state.connection
+    ScalingLazyColumn(
+        modifier = Modifier.fillMaxSize().clip(CircleShape),
+        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        autoCentering = null,
+    ) {
+        if (snapshot != null) {
+            if (state.pendingGame == game) {
+                item { ScoreButton("Retry same action", state.canRetry, onClick = state::retry) }
+            } else {
+                state.correctionTarget(snapshot, WatchCommandKind.Undo)?.let { target ->
+                    item {
+                        ScoreButton("Undo", state.canWrite, detail = target.label) {
+                            state.correct(snapshot, WatchCommandKind.Undo)
+                        }
+                    }
+                }
+                state.correctionTarget(snapshot, WatchCommandKind.Redo)?.let { target ->
+                    item {
+                        ScoreButton("Redo", state.canWrite, detail = target.label) {
+                            state.correct(snapshot, WatchCommandKind.Redo)
+                        }
+                    }
+                }
+            }
+        }
+        if (invitation != null && invitation.game == game && connection == null) {
+            item { ScoreButton("Open on phone", enabled = !state.busy) { state.openOnPhone(invitation) } }
+        }
+        item { ScoreButton("Games", enabled = !state.busy, onClick = state::showOffers) }
+        snapshot?.result?.let { result -> item { StatusText(result) } }
+        if (connection != null) item { StatusText(connection) }
+        state.feedback?.let { feedback -> item { StatusText(feedback) } }
+    }
+}
+
+@Composable
+private fun StatusText(text: String, modifier: Modifier = Modifier) {
     Text(
         text, textAlign = TextAlign.Center,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 
 @Composable
-private fun ScoreButton(label: String, enabled: Boolean, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-        Text(label, textAlign = TextAlign.Center)
+private fun ScoreButton(label: String, enabled: Boolean, detail: String? = null, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, textAlign = TextAlign.Center)
+            if (detail != null) {
+                Text(
+                    detail, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

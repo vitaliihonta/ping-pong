@@ -273,7 +273,6 @@ internal class WatchScoreboardState(
                     "saved" -> {
                         if (reply.optString("actionId") == unconfirmed.command.actionId) {
                             clearPending()
-                            feedback = "Score change saved"
                         } else uncertain(automatic)
                     }
                     "invalid", "missing", "rejected" -> {

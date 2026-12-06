@@ -27,9 +27,15 @@ After a successful phone start, Wear OS SHALL offer the exact saved game on the 
 
 Wear OS SHALL offer the game organizer one +1 control per player and eligible Undo and Redo actions. It SHALL reconcile saved changes from every client and give other viewers read-only scores.
 
+#### Scenario: Swipe between points and game actions
+
+- **WHEN** either player opens a game on a round watch
+- **THEN** the first page shows the organizer’s name and score in the left half, their opponent’s in the right half, and any available +1 controls
+- **AND** swiping up opens the available management actions, game result and connection status on the second page, and swiping down returns to the points
+
 #### Scenario: Award and correct
 
-- **WHEN** the organizer taps either player’s +1 and then Undo
+- **WHEN** the organizer taps either player’s half to add a point, swipes up and taps Undo
 - **THEN** the saved score increases once, then returns to the previous score on watch, phone and web
 
 #### Scenario: Phone unreachable or result uncertain
