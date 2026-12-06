@@ -30,6 +30,13 @@ internal class CompetitionApiClient(private val token: String) {
             .toCompetitionGame()
     }
 
+    fun correctGame(id: String, gameId: String, action: CorrectionAction): CompetitionGame {
+        val body = JSONObject().put("actionId", action.actionId)
+            .put("expectedSequence", action.expectedSequence).put("targetId", action.target.targetId)
+        return request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/${action.direction.endpoint}", body)
+            .toCompetitionGame()
+    }
+
     fun rematch(id: String, gameId: String): CompetitionGame =
         request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/rematch", JSONObject())
             .toCompetitionGame()
@@ -72,6 +79,16 @@ private fun JSONObject.toCompetitionGame(): CompetitionGame {
         endedAt = if (isNull("endedAt")) null else getString("endedAt"),
         rematchOfId = if (isNull("rematchOfId")) null else getString("rematchOfId"),
         createdRevision = if (isNull("createdRevision")) null else getLong("createdRevision"),
+        historyVersion = if (isNull("historyVersion")) null else getLong("historyVersion"),
+        history = optJSONObject("history")?.toGameHistory(),
         scores = getJSONArray("players").objects { CompetitionScore(it.getString("id"), it.getLong("score")) },
     )
 }
+
+private fun JSONObject.toGameHistory() = GameHistory(
+    version = getLong("version"),
+    undo = optJSONObject("undo")?.toCorrectionTarget(),
+    redo = optJSONObject("redo")?.toCorrectionTarget(),
+)
+
+private fun JSONObject.toCorrectionTarget() = CorrectionTarget(getString("targetId"), getString("label"))

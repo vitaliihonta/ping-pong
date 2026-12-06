@@ -8,6 +8,7 @@ import {
   correctionView,
 } from "./game-corrections.ts";
 import {
+  type CompetitionGameHistoryRow,
   type CompetitionGameRow,
   type CompetitionRow,
   CompetitionsDao,
@@ -32,7 +33,7 @@ function competitionView(row: CompetitionRow, roster: RosterRow[]) {
   };
 }
 
-function gameView(game: CompetitionGameRow) {
+function gameView(game: CompetitionGameHistoryRow) {
   const tied =
     game.status === "in_progress" &&
     game.first_score > 0 &&
@@ -44,6 +45,7 @@ function gameView(game: CompetitionGameRow) {
     createdAt: game.created_at,
     rematchOfId: game.rematch_of_id,
     createdRevision: game.created_revision,
+    historyVersion: game.history_version,
     endedAt: game.ended_at,
     target: game.target,
     status: game.status,
@@ -433,7 +435,7 @@ export class CompetitionsService {
     }
     if (abandoned || current.status === "abandoned") {
       return {
-        body: gameView(abandoned ?? current),
+        body: gameView(current),
         revision: abandoned ? revision : undefined,
       };
     }

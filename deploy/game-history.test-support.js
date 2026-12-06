@@ -111,7 +111,8 @@ export async function assertGameHistory(database, snapshot) {
       game.players.map(({ id }) => ({ id, score: tally(id) })),
       game.players,
     );
-    if (game.history) assert.equal(game.history.version, history.length);
+    assert.equal(game.historyVersion, history.length);
+    if (game.history) assert.equal(game.history.version, game.historyVersion);
     rallies.set(game.id, rally);
   }
   return rallies;
@@ -226,6 +227,7 @@ export async function checkGameHistoryApi({
   const counts = (saved) => saved.players.map(({ score }) => score);
 
   const first = await current();
+  assert.equal(game.historyVersion, 1);
   assert.deepEqual(first.history, { version: 1, undo: null, redo: null });
   await assertGameHistory(database, await snapshot());
   await database
@@ -254,11 +256,12 @@ export async function checkGameHistoryApi({
   for (let point = 0; point < 10; point++) await score(owner.id);
   for (let point = 0; point < 9; point++) await score(opponent.id);
   const originalWin = randomUUID();
-  await score(owner.id, gamePath, {
+  const winningWrite = await score(owner.id, gamePath, {
     data: { playerId: owner.id, actionId: originalWin },
   });
   const finished = await current();
   assert.equal(finished.status, "finished");
+  assert.equal(winningWrite.historyVersion, finished.historyVersion);
   assert.deepEqual(finished.history.undo, {
     targetId: originalWin,
     label: "Point for Pat",
@@ -270,6 +273,7 @@ export async function checkGameHistoryApi({
       ({ id }) => id === game.id,
     );
     assert.equal(saved.history, undefined);
+    assert.equal(saved.historyVersion, finished.historyVersion);
     for (const direction of ["undo", "redo"]) {
       await correct(direction, undoWinningPoint, {
         session,

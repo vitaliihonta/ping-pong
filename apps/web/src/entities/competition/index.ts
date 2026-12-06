@@ -3,6 +3,7 @@ export {
   awardPoint,
   competitionGameHref,
   competitionHref,
+  correctGame,
   createCompetition,
   createCompetitionGame,
   createRematch,
@@ -17,6 +18,9 @@ export {
 export {
   type Competition,
   type CompetitionGame,
+  type CorrectionAction,
+  type CorrectionDirection,
+  type CorrectionTarget,
   displayName,
   gameResult,
   type PointAction,

@@ -62,6 +62,7 @@ import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionScore
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionSummary
+import dev.vhonta.pingpong.mobile.data.competitions.CorrectionDirection
 import dev.vhonta.pingpong.mobile.data.players.Player
 import dev.vhonta.pingpong.mobile.ui.players.PlayerAvatar
 import dev.vhonta.pingpong.mobile.ui.theme.StatusBadge
@@ -92,6 +93,7 @@ internal fun CompetitionScoreboard(
     val competitionOrganizer = summary.organizer.id == profile.id
     val canScore = gameOrganizer && summary.isOpen && game.status == CompetitionGameStatus.InProgress
     val canAbandon = competitionOrganizer && summary.isOpen && game.status == CompetitionGameStatus.InProgress
+    val pendingCorrection = state.pendingCorrection?.takeIf { state.canCorrect(game) }
     var confirmAbandon by rememberSaveable(game.id) { mutableStateOf(false) }
     var sawLive by rememberSaveable(game.id) {
         mutableStateOf(game.status == CompetitionGameStatus.InProgress)
@@ -155,19 +157,42 @@ internal fun CompetitionScoreboard(
     }
     if (game.tied) Text("Tied")
     if (state.savingPoint) Text("Saving point…")
+    if (state.savingCorrection) Text("Saving correction…")
+    if (gameOrganizer && (game.historyVersion != null || game.history != null)) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (direction in CorrectionDirection.entries) {
+                val target = state.correctionTarget(game, direction)
+                OutlinedButton(
+                    onClick = { state.correctCompetitionGame(game, direction) },
+                    enabled = target != null && !state.busy && !state.canRetryPoint && pendingCorrection == null,
+                ) { Text(if (target != null) "${direction.label}: ${target.label}" else direction.label) }
+            }
+        }
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (state.canRetryPoint && !state.savingPoint && canScore) {
+        if (pendingCorrection != null && !state.savingCorrection) {
+            Button(onClick = state::retryCompetitionCorrection, enabled = !state.busy) {
+                Text("Retry correction: ${pendingCorrection.target.label}")
+            }
+        }
+        if (state.canRetryPoint && !state.savingPoint && state.canCorrect(game)) {
             Button(onClick = state::retryCompetitionPoint, enabled = !state.busy) { Text("Retry point") }
         }
         if (canAbandon) {
             Button(
                 onClick = { confirmAbandon = true },
-                enabled = !state.busy,
+                enabled = !state.busy && pendingCorrection == null,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             ) { Text("Abandon game") }
         }
         if (gameOrganizer && summary.isOpen && game.status == CompetitionGameStatus.Finished) {
-            Button(onClick = state::rematchCompetitionGame, enabled = !state.busy) { Text("Rematch") }
+            Button(onClick = state::rematchCompetitionGame, enabled = !state.busy && pendingCorrection == null) {
+                Text("Rematch")
+            }
         }
         if (game.status == CompetitionGameStatus.Finished) {
             OutlinedButton(onClick = state::backToCompetition, enabled = !state.busy) {
@@ -187,7 +212,7 @@ internal fun CompetitionScoreboard(
                         confirmAbandon = false
                         state.abandonCompetitionGame()
                     },
-                    enabled = !state.busy,
+                    enabled = !state.busy && pendingCorrection == null,
                 ) { Text("Abandon game") }
             },
         )
@@ -294,7 +319,7 @@ private fun ScorePanel(
             if (canScore) {
                 Button(
                     onClick = { state.awardCompetitionPoint(score.playerId) },
-                    enabled = !state.busy && !state.canRetryPoint,
+                    enabled = !state.busy && !state.canRetryPoint && state.pendingCorrection == null,
                     modifier = Modifier.semantics { contentDescription = "Add one point for ${player.displayName}" },
                 ) { Text("+1 point") }
             }

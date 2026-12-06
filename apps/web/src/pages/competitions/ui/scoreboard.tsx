@@ -19,6 +19,7 @@ import { ApiError } from "@/shared/api/request";
 import { RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { useFollowRematch } from "../model/use-follow-rematch";
+import { useGameCorrection } from "../model/use-game-correction";
 import { CompetitionView } from "./view";
 
 function GameClock({ game }: { game: CompetitionGame }) {
@@ -26,6 +27,7 @@ function GameClock({ game }: { game: CompetitionGame }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!running) return;
+    setNow(Date.now());
     const interval = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(interval);
   }, [running]);
@@ -110,6 +112,11 @@ function Scoreboard({
   });
 
   const gameOrganizer = playerId === game.creatorId;
+  const correction = useGameCorrection(competition.id, game, playerId);
+  const canCorrect =
+    gameOrganizer &&
+    competition.status === "open" &&
+    !competition.games.some(({ rematchOfId }) => rematchOfId === game.id);
   const competitionOrganizer = playerId === competition.organizer.id;
   const canScore =
     gameOrganizer &&
@@ -136,6 +143,10 @@ function Scoreboard({
       point.error.status < 400)
       ? point.variables
       : undefined;
+  const correctionBusy =
+    correction.pending || (canCorrect && Boolean(correction.retry));
+  const gameWritePending =
+    point.isPending || abandon.isPending || rematch.isPending;
 
   return (
     <section aria-label="Scoreboard" className="panel space-y-4">
@@ -223,6 +234,7 @@ function Scoreboard({
                     if (
                       !point.isPending &&
                       !abandon.isPending &&
+                      !correctionBusy &&
                       !retryAction
                     ) {
                       point.mutate({
@@ -232,7 +244,7 @@ function Scoreboard({
                     }
                   }}
                   disabled={
-                    point.isPending || abandon.isPending || Boolean(retryAction)
+                    gameWritePending || correctionBusy || Boolean(retryAction)
                   }
                 >
                   +1
@@ -254,6 +266,11 @@ function Scoreboard({
             Saving point…
           </span>
         )}
+        {correction.pending && (
+          <span className="ml-2 text-sm font-normal text-muted-foreground">
+            Saving correction…
+          </span>
+        )}
         {switchHands && (
           <p className="rounded-md bg-[var(--uchiha-live)] px-3 py-2 text-center text-[var(--uchiha-live-text)]">
             Switch hands
@@ -266,12 +283,47 @@ function Scoreboard({
           {...(retryAction && { retry: () => point.mutate(retryAction) })}
         />
       )}
+      {gameOrganizer && (game.historyVersion !== undefined || game.history) && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {(["undo", "redo"] as const).map((direction) => {
+            const target = canCorrect ? correction.target(direction) : null;
+            const label = direction === "undo" ? "Undo" : "Redo";
+            return (
+              <button
+                type="button"
+                key={direction}
+                className="min-h-11 max-w-full wrap-anywhere rounded-md border px-4 py-2 font-medium hover:bg-secondary disabled:opacity-50"
+                disabled={
+                  !target ||
+                  gameWritePending ||
+                  correctionBusy ||
+                  Boolean(retryAction)
+                }
+                onClick={() => correction.correct(direction)}
+              >
+                {target ? `${label}: ${target.label}` : label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {correction.error && <RequestError error={correction.error} />}
+      {canCorrect && correction.retry && (
+        <button
+          type="button"
+          className="action"
+          disabled={gameWritePending || correction.pending}
+          onClick={correction.retry.submit}
+        >
+          Retry correction: {correction.retry.label}
+        </button>
+      )}
       {canAbandon && (
         <div className="flex justify-center">
           <button
             type="button"
             className="action"
-            disabled={point.isPending || abandon.isPending}
+            disabled={gameWritePending || correctionBusy}
             onClick={() => confirmAbandon.current?.showModal()}
           >
             Abandon game
@@ -305,7 +357,7 @@ function Scoreboard({
           <button
             type="button"
             className="action"
-            disabled={abandon.isPending || !canAbandon}
+            disabled={gameWritePending || correctionBusy || !canAbandon}
             onClick={() => abandon.mutate()}
           >
             {abandon.isPending ? "Abandoning…" : "Abandon game"}
@@ -319,7 +371,7 @@ function Scoreboard({
             <button
               type="button"
               className="action"
-              disabled={rematch.isPending}
+              disabled={gameWritePending || correctionBusy}
               onClick={() => {
                 if (!rematch.isPending) {
                   rematch.mutate(undefined, {

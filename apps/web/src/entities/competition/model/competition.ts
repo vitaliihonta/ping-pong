@@ -9,6 +9,8 @@ export type CompetitionGame = {
   endedAt: string | null;
   rematchOfId?: string | null;
   createdRevision?: number | null;
+  historyVersion?: number;
+  history?: GameHistory;
   players: { id: string; score: number }[];
   tied: boolean;
 } & (
@@ -31,6 +33,38 @@ export type Competition = CompetitionSummary & {
 };
 
 export type PointAction = { playerId: string; actionId: string };
+
+export type CorrectionDirection = "undo" | "redo";
+export type CorrectionTarget = { targetId: string; label: string };
+export type GameHistory = {
+  version: number;
+  undo: CorrectionTarget | null;
+  redo: CorrectionTarget | null;
+};
+export type CorrectionAction = {
+  actionId: string;
+  expectedSequence: number;
+  targetId: string;
+};
+
+export function coversGame(
+  incoming: CompetitionGame,
+  previous: CompetitionGame,
+) {
+  if (
+    incoming.historyVersion !== undefined ||
+    previous.historyVersion !== undefined
+  )
+    return (incoming.historyVersion ?? -1) >= (previous.historyVersion ?? -1);
+  return (
+    previous.status === "in_progress" &&
+    previous.players.every(
+      ({ id, score }) =>
+        (incoming.players.find((player) => player.id === id)?.score ?? -1) >=
+        score,
+    )
+  );
+}
 
 export function displayName(competition: CompetitionSummary, playerId: string) {
   return (

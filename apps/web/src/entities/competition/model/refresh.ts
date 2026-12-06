@@ -38,7 +38,16 @@ export async function applyCompetitionWrite(
     }
     return {
       ...current,
-      games: current.games.map((game) => (game.id === saved.id ? saved : game)),
+      games: current.games.map((game) => {
+        if (game.id !== saved.id) return game;
+        if (
+          !saved.history &&
+          game.history &&
+          saved.historyVersion === game.history.version
+        )
+          return game;
+        return saved;
+      }),
     };
   });
   scheduleCompetitionRefresh(client, id, viewerId);

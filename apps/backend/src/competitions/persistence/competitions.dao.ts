@@ -283,7 +283,7 @@ export class CompetitionsDao {
     const source = input.rematchOfId
       ? { ...operation, gameId: input.rematchOfId }
       : null;
-    const [[game], , , , [version]] = await this.database.batch([
+    const [, , , , [version], [game]] = await this.database.batch([
       competitionQueries.createGame(input).compile(queries),
       orderedWrites.inviteGamePlayers(input.id).compile(queries),
       historyWrites
@@ -291,6 +291,9 @@ export class CompetitionsDao {
         .compile(queries),
       historyWrites.created(operation).compile(queries),
       competitionQueries.revision(input.competitionId).compile(queries),
+      competitionQueries
+        .gameWithHistory(input.competitionId, input.id)
+        .compile(queries),
       ...(source
         ? [
             historyWrites.startRematch(source, input.id).compile(queries),
@@ -319,7 +322,7 @@ export class CompetitionsDao {
         .compile(queries),
       historyWrites.abandon(operation).compile(queries),
       historyWrites.abandoned(operation).compile(queries),
-      competitionQueries.game(id, gameId).compile(queries),
+      competitionQueries.gameWithHistory(id, gameId).compile(queries),
       competitionQueries.revision(id).compile(queries),
     ]);
     return { abandoned, current, revision: version?.revision };
@@ -335,7 +338,7 @@ export class CompetitionsDao {
         historyWrites.finished(point).compile(queries),
         historyQueries.command(point.gameId, point.actionId).compile(queries),
         competitionQueries
-          .game(point.competitionId, point.gameId)
+          .gameWithHistory(point.competitionId, point.gameId)
           .compile(queries),
         competitionQueries.revision(point.competitionId).compile(queries),
       ]);

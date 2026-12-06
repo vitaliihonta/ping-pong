@@ -1351,14 +1351,19 @@ async function checkCompetitionApi(
   assert.ok(Number.isFinite(Date.parse(ended.endedAt)));
   const results = new Map(ended.games.map((game) => [game.id, game]));
   assert.deepEqual(results.get(game11.id), finished11);
-  assert.deepEqual(results.get(game21.id), finished21);
+  assert.deepEqual(results.get(game21.id), {
+    ...finished21,
+    historyVersion: finished21.historyVersion + 1,
+  });
   assert.deepEqual(results.get(replay.id), {
     ...replay,
+    historyVersion: replay.historyVersion + 1,
     status: "abandoned",
     endedAt: ended.endedAt,
   });
   assert.deepEqual(results.get(abandoned.id), {
     ...partial,
+    historyVersion: partial.historyVersion + 1,
     status: "abandoned",
     endedAt: ended.endedAt,
   });

@@ -3,6 +3,8 @@ import type {
   Competition,
   CompetitionGame,
   CompetitionSummary,
+  CorrectionAction,
+  CorrectionDirection,
   PointAction,
 } from "../model/competition";
 
@@ -45,6 +47,18 @@ export function createRematch(id: string, gameId: string) {
 export function awardPoint(id: string, gameId: string, body: PointAction) {
   return request<CompetitionGame>(
     `${competitionGameHref(id, gameId).slice(1)}/points`,
+    { body },
+  );
+}
+
+export function correctGame(
+  id: string,
+  gameId: string,
+  direction: CorrectionDirection,
+  body: CorrectionAction,
+) {
+  return request<CompetitionGame>(
+    `${competitionGameHref(id, gameId).slice(1)}/${direction}`,
     { body },
   );
 }
