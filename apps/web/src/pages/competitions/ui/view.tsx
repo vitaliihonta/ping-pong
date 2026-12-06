@@ -16,13 +16,19 @@ export function CompetitionView({
   backTo,
   backLabel,
   compactBack = false,
+  showHeaderRefresh = true,
   children,
 }: {
   viewerId: string;
   backTo: string;
   backLabel: string;
   compactBack?: boolean;
-  children: (competition: Competition) => ReactNode;
+  showHeaderRefresh?: boolean;
+  children: (
+    competition: Competition,
+    refresh: () => void,
+    refreshing: boolean,
+  ) => ReactNode;
 }) {
   const { id = "" } = useParams();
   const client = useQueryClient();
@@ -47,7 +53,7 @@ export function CompetitionView({
         >
           {compactBack ? <span aria-hidden="true">←</span> : backLabel}
         </Link>
-        {query.data && (
+        {showHeaderRefresh && query.data && (
           <button
             type="button"
             className="min-h-11 rounded-md px-3 font-medium hover:bg-secondary disabled:opacity-50"
@@ -67,7 +73,9 @@ export function CompetitionView({
           Checking for updates…
         </p>
       )}
-      {!accessDenied && query.data && children(query.data)}
+      {!accessDenied &&
+        query.data &&
+        children(query.data, refresh, query.isFetching)}
     </section>
   );
 }

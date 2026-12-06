@@ -6,10 +6,16 @@ const labels = {
   abandoned: "Abandoned",
 };
 
-export function StatusBadge({ status }: { status: keyof typeof labels }) {
+export function StatusBadge({
+  status,
+  label = labels[status],
+}: {
+  status: keyof typeof labels;
+  label?: string;
+}) {
   return (
-    <span className="uchiha-status" data-status={status}>
-      {labels[status]}
+    <span className="uchiha-status wrap-anywhere" data-status={status}>
+      {label}
     </span>
   );
 }

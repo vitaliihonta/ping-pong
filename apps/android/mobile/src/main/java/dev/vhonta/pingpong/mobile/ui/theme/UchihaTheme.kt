@@ -66,9 +66,9 @@ internal val CompetitionGameStatus.badge: UchihaStatus
     }
 
 @Composable
-internal fun StatusBadge(status: UchihaStatus, modifier: Modifier = Modifier) {
+internal fun StatusBadge(status: UchihaStatus, modifier: Modifier = Modifier, label: String = status.label) {
     Text(
-        status.label,
+        label,
         modifier = modifier.background(Color(status.background), CircleShape)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         color = Color(status.foreground),

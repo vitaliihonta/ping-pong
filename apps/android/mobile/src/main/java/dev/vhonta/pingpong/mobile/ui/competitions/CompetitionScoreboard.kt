@@ -3,23 +3,31 @@ package dev.vhonta.pingpong.mobile.ui.competitions
 import android.graphics.Bitmap
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,10 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -47,6 +57,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.vhonta.pingpong.mobile.R
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionScore
@@ -88,15 +99,32 @@ internal fun CompetitionScoreboard(
         if (game.status == CompetitionGameStatus.InProgress) sawLive = true
     }
 
-    val scoreDescription = game.scores.joinToString(" to ") { it.points.toString() }
-    if (game.status != CompetitionGameStatus.InProgress) {
-        StatusBadge(game.status.badge, Modifier.semantics {
-            liveRegion = LiveRegionMode.Polite
-            contentDescription = "${game.status.badge.label}. ${summary.result(game)}. Score $scoreDescription."
-        })
-    }
     Text("First to ${game.target} · Win by 2", style = MaterialTheme.typography.titleMedium)
-    GameClock(game)
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FlowRow(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            GameClock(game)
+            if (game.status != CompetitionGameStatus.InProgress) {
+                val label = if (game.status == CompetitionGameStatus.Finished) {
+                    "${summary.scoringPlayer(requireNotNull(game.winnerId)).displayName} wins"
+                } else game.status.badge.label
+                val scoreDescription = game.scores.joinToString(" to ") { it.points.toString() }
+                StatusBadge(game.status.badge, Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = "$label. Score $scoreDescription."
+                }, label = label)
+            }
+        }
+        GameRefreshButton(state.refreshingCompetition, state::refreshCompetition)
+    }
     val largeText = LocalDensity.current.fontScale >= 1.4f
     if (largeText) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -144,7 +172,6 @@ internal fun CompetitionScoreboard(
                 Text("Exit Game")
             }
         }
-        OutlinedButton(onClick = state::refreshCompetition, enabled = !state.refreshingCompetition) { Text("Refresh game") }
     }
     if (confirmAbandon && canScore) {
         AlertDialog(
@@ -161,6 +188,26 @@ internal fun CompetitionScoreboard(
                     enabled = !state.busy,
                 ) { Text("Abandon game") }
             },
+        )
+    }
+}
+
+@Composable
+private fun GameRefreshButton(refreshing: Boolean, refresh: () -> Unit) {
+    val rotation = if (refreshing) {
+        val angle by rememberInfiniteTransition(label = "Game refresh").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 850, easing = LinearEasing)),
+            label = "Refresh icon rotation",
+        )
+        angle
+    } else 0f
+    OutlinedIconButton(onClick = refresh, enabled = !refreshing) {
+        Icon(
+            painter = painterResource(R.drawable.ic_refresh_game),
+            contentDescription = if (refreshing) "Refreshing game" else "Refresh game",
+            modifier = Modifier.size(20.dp).rotate(rotation),
         )
     }
 }
