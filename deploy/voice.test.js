@@ -249,3 +249,42 @@ test("voice preparation keeps preview read-only and binds matched commands to th
   assert.deepEqual(service.save(scope, input), service.save(scope, input));
   assert.equal(saved.size, 1);
 });
+
+test("the game credits Zorusia when the transcript names her and the model returns the organizer's slot", async () => {
+  const clip = Buffer.from(
+    "524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000",
+    "hex",
+  );
+  async function replay(text, players = ["V", "Zorusia"], label = "A") {
+    const request = new Request(`http://${speechHostname}/transcribe`, {
+      method: "POST",
+      body: clip,
+      headers: {
+        "Content-Type": "audio/wav",
+        "X-Voice-Players": encodeURIComponent(JSON.stringify(players)),
+      },
+    });
+    const speech = await fetchSpeech(request, {
+      async run(model) {
+        return model === "@cf/openai/whisper-large-v3-turbo"
+          ? { text }
+          : { choices: [{ message: { content: label } }] };
+      },
+    });
+    return (await speech.json()).intent;
+  }
+  assert.equal(await replay("Бал для Зорусі"), "player2");
+  assert.equal(await replay("Point for Zorusia"), "player2");
+  assert.equal(await replay("Зорусю, один бал"), "player2");
+  assert.equal(await replay("Bod v zápase pro Zorusia"), "player2");
+  assert.equal(
+    await replay("Бал для Зорусі", ["Zorusia", "V"], "B"),
+    "player1",
+  );
+  assert.equal(await replay("Point for V", ["V", "Zorusia"], "B"), "player1");
+  assert.equal(await replay("Бал для неї"), "none");
+  assert.equal(await replay("Зоруся"), "none");
+  assert.equal(await replay("Zorusia just arrived"), "none");
+  assert.equal(await replay("Point for someone else"), "none");
+  assert.equal(await replay("Point for V and point for Zorusia"), "none");
+});

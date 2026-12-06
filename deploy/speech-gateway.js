@@ -2,7 +2,6 @@ export const speechHostname = "ping-pong-speech.internal";
 const maxBytes = 44 + 6 * 16000 * 2;
 const whisper = "@cf/openai/whisper-large-v3-turbo";
 const interpreter = "@cf/google/gemma-4-26b-a4b-it";
-const intents = { A: "player1", B: "player2", U: "undo", N: "none" };
 
 const undoPhrases = new Set([
   "undo",
@@ -66,6 +65,111 @@ function normalize(text) {
     .trim();
 }
 
+const ukrainianLetters = {
+  а: "a",
+  б: "b",
+  в: "v",
+  г: "h",
+  ґ: "g",
+  д: "d",
+  е: "e",
+  є: "ie",
+  ж: "zh",
+  з: "z",
+  и: "y",
+  і: "i",
+  ї: "i",
+  й: "i",
+  к: "k",
+  л: "l",
+  м: "m",
+  н: "n",
+  о: "o",
+  п: "p",
+  р: "r",
+  с: "s",
+  т: "t",
+  у: "u",
+  ф: "f",
+  х: "kh",
+  ц: "ts",
+  ч: "ch",
+  ш: "sh",
+  щ: "shch",
+  ь: "",
+  ю: "iu",
+  я: "ia",
+};
+
+function nameText(text) {
+  return normalize(text)
+    .replace(/[а-яґєії]/gu, (letter) => ukrainianLetters[letter] ?? letter)
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/(?:ya|ja)\b/gu, "ia");
+}
+
+function firstNameForms(name) {
+  if (name.endsWith("ia"))
+    return [name, `${name.slice(0, -2)}i`, `${name.slice(0, -2)}iu`];
+  if (name.endsWith("a")) {
+    const stem = name.slice(0, -1);
+    return [name, `${stem}u`, `${stem}i`, `${stem}y`];
+  }
+  if (name.length > 1 && /[bcdfghjklmnpqrstvwxz]$/u.test(name))
+    return [name, `${name}a`, `${name}ovi`];
+  return [name];
+}
+
+function explicitlyNamesLetter(phrase, letter) {
+  // A single letter can also be an article, conjunction, or preposition (for example Czech “v”).
+  const spoken = letter === "v" ? "(?:v|vee|ve|vi)" : letter;
+  return new RegExp(
+    `(?:^| )(?:point|one|1|bod|bal) (?:for|to|pro|dlia) ${spoken}(?: |$)|(?:^| )${spoken} (?:one|1|jeden|jedna|odyn|odna)(?: |$)`,
+    "u",
+  ).test(phrase);
+}
+
+function pointRecipient(text, players) {
+  const names = players.map(nameText);
+  const phrase = nameText(text);
+  if (
+    !/(?:^| )(?:points?|scores?|scored|one|1|bod|body|bodu|jedna|jeden|bal|baly|ochko|odyn|odna)(?: |$)/u.test(
+      phrase,
+    ) ||
+    names[0] === names[1] ||
+    names.some(
+      (name) =>
+        name === phrase || firstNameForms(name.split(" ")[0]).includes(phrase),
+    )
+  )
+    return "none";
+  let remaining = ` ${phrase} `;
+  const matches = new Set();
+  const ordered = names
+    .map((name, index) => ({ name, index }))
+    .sort((a, b) => b.name.length - a.name.length);
+  // Match and remove complete names before trying the first-name forms.
+  for (const { name, index } of ordered) {
+    if (name.includes(" ") && remaining.includes(` ${name} `)) {
+      matches.add(index);
+      remaining = remaining.replaceAll(` ${name} `, " ");
+    }
+  }
+  for (const [index, name] of names.entries()) {
+    const first = name.split(" ")[0];
+    if (
+      /^[a-z]$/u.test(first)
+        ? explicitlyNamesLetter(remaining, first)
+        : first &&
+          firstNameForms(first).some((form) => remaining.includes(` ${form} `))
+    )
+      matches.add(index);
+  }
+  if (matches.size !== 1) return "none";
+  return matches.has(0) ? "player1" : "player2";
+}
+
 async function interpret(ai, text, players) {
   const phrase = normalize(text);
   if (
@@ -99,12 +203,8 @@ async function interpret(ai, text, players) {
   });
   const content = result?.choices?.[0]?.message?.content ?? result?.response;
   const label = typeof content === "string" ? content.trim() : "";
-  if (
-    (label === "A" || label === "B") &&
-    normalize(players[0]) === normalize(players[1])
-  )
-    return "none";
-  return Object.hasOwn(intents, label) ? intents[label] : "none";
+  if (label === "A" || label === "B") return pointRecipient(text, players);
+  return label === "U" ? "undo" : "none";
 }
 
 function isClip(bytes) {
