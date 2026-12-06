@@ -48,10 +48,13 @@ d1-migrate-remote:
 deploy-worker:
 	npx wrangler@4.170.0 deploy
 
-android-build android-mobile-lint android-wear-lint: export ANDROID_HOME := $(android_sdk)
+android-build android-release android-mobile-lint android-wear-lint: export ANDROID_HOME := $(android_sdk)
 
 android-build:
 	$(android_gradle) :mobile:assembleDebug :wear:assembleDebug
+
+android-release:
+	$(android_gradle) :mobile:assembleRelease :wear:assembleRelease
 
 android-mobile-lint:
 	$(android_gradle) :mobile:lintDebug
