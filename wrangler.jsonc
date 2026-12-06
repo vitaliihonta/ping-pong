@@ -12,6 +12,9 @@
       "enabled": true
     }
   ],
+  "vars": {
+    "APPLICATION_SESSION_ORIGIN": "https://ping-pong.vhonta.dev"
+  },
   "containers": [
     {
       "class_name": "PingPong",
