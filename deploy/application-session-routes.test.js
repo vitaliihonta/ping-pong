@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { fetchPrivateSite } from "./private-site.js";
 
 const origin = "https://sessions.example.com";
 const audience = "staging-audience";
+const issuer = "https://example.cloudflareaccess.com";
 const id = "11dc4347-25bf-48df-afa6-b190869a398b";
 const expiry = Math.floor(Date.now() / 1000) + 3600;
 
@@ -14,6 +16,7 @@ function fixture() {
   let authorizedUntil = expiry;
   const env = {
     APPLICATION_SESSION_ACCESS_AUD: audience,
+    APPLICATION_SESSION_ACCESS_ISSUER: issuer,
     PING_PONG: {
       getByName: () => ({
         async fetch(request) {
@@ -145,6 +148,51 @@ test("application routes enforce the bootstrap boundary and hide browser tokens"
     ).status,
     403,
   );
+});
+
+test("Android bootstrap accepts a Cloudflare identity without relying on the original OAuth header", async (t) => {
+  const { request, access, forwarded } = fixture();
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const key = await exportJWK(publicKey);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(String(url), `${issuer}/cdn-cgi/access/certs`);
+    return Response.json({
+      keys: [{ ...key, kid: "access-key", alg: "RS256" }],
+    });
+  });
+  const sign = (tokenAudience, tokenExpiry) =>
+    new SignJWT({ email: "Player@Example.com" })
+      .setProtectedHeader({ alg: "RS256", kid: "access-key" })
+      .setIssuer(issuer)
+      .setAudience(tokenAudience)
+      .setExpirationTime(tokenExpiry)
+      .sign(privateKey);
+  const send = (headers = {}, ctx = {}) =>
+    request("/api/session/access", { method: "POST", headers }, ctx);
+  const assertion = await sign(audience, expiry);
+  const headers = { "Cf-Access-Jwt-Assertion": assertion };
+
+  assert.equal((await send({}, { access })).status, 200);
+  assert.equal((await send(headers)).status, 200);
+  assert.equal(
+    forwarded.at(-1).headers.get("X-Ping-Pong-Verified-Email"),
+    "player@example.com",
+  );
+  assert.equal((await send({ ...headers, Origin: origin })).status, 401);
+  assert.equal(
+    (await send({ Authorization: "Bearer unverified" })).status,
+    401,
+  );
+  for (const token of [
+    await sign("other-audience", expiry),
+    await sign(audience, expiry - 7200),
+    `${assertion.slice(0, assertion.lastIndexOf(".") + 1)}bogus`,
+  ]) {
+    assert.equal(
+      (await send({ "Cf-Access-Jwt-Assertion": token })).status,
+      401,
+    );
+  }
 });
 
 test("session API scrubs client trust headers and rejects cross-origin cookie mutations", async () => {

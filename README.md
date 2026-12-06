@@ -93,6 +93,8 @@ challenge when called without a token. The trial owner confirmed the staging aut
    `APPLICATION_SESSION_ACCESS_AUD` to that application's audience. Enable
    Managed OAuth for the Android callback and confirm that discovery and token
    exchange work for the resource `https://<hostname>/api/session/access`.
+   Set `APPLICATION_SESSION_ACCESS_ISSUER` to the Access team's HTTPS origin so
+   the Worker can verify the signed assertion on Android sign-in requests.
    When migrating from hostname-wide Access, deploy and verify the Ping Pong
    session guard before narrowing Access to the sign-in paths.
 2. Set Worker secrets `APPLICATION_SESSION_KEY_ID`,

@@ -82,6 +82,14 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
       ]),
     ),
   );
+  // This fixture exercises event routing with app sessions, never Access bootstrap.
+  modules.jose = {
+    type: "esm",
+    contents: `
+      export function createRemoteJWKSet() { throw new Error("Unexpected Access bootstrap"); }
+      export function jwtVerify() { throw new Error("Unexpected Access bootstrap"); }
+    `,
+  };
   modules["test.mjs"] = {
     type: "esm",
     contents: `

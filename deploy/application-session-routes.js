@@ -1,7 +1,32 @@
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
 const accessCookie = "__Host-ping-pong-access";
 const refreshCookie = "__Secure-ping-pong-refresh";
 const registrationCookie = "__Secure-ping-pong-registration";
 const apiPrefix = "/api/session";
+const accessKeySets = new Map();
+
+async function accessAssertionEmail(request, issuer, audience) {
+  const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
+  if (!assertion || !issuer || !audience) return undefined;
+
+  try {
+    let keys = accessKeySets.get(issuer);
+    if (!keys) {
+      keys = createRemoteJWKSet(new URL("/cdn-cgi/access/certs", issuer));
+      accessKeySets.set(issuer, keys);
+    }
+    const { payload } = await jwtVerify(assertion, keys, {
+      algorithms: ["RS256"],
+      audience,
+      issuer,
+      requiredClaims: ["exp"],
+    });
+    return typeof payload.email === "string" ? payload.email : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function cookieValue(request, name) {
   const cookies = request.headers.get("Cookie")?.split(";") ?? [];
@@ -97,19 +122,30 @@ export async function fetchApplicationSessionRoute(request, env, ctx, forward) {
     if (
       nativeSignIn &&
       (request.headers.has("Cookie") ||
-        !/^Bearer [^\s]+$/i.test(request.headers.get("Authorization") ?? ""))
+        request.headers.has("Origin") ||
+        request.headers.has("Sec-Fetch-Site"))
     ) {
       return Response.json(
         { code: "AUTHENTICATION_REQUIRED", message: "Sign in to continue." },
         { status: 401 },
       );
     }
+    const audience = env.APPLICATION_SESSION_ACCESS_AUD;
     const identity =
-      env.APPLICATION_SESSION_ACCESS_AUD &&
-      ctx.access?.aud === env.APPLICATION_SESSION_ACCESS_AUD
+      audience && ctx.access?.aud === audience
         ? await ctx.access.getIdentity()
         : undefined;
-    const email = identity?.email?.trim().toLowerCase();
+    const verifiedEmail =
+      identity?.email ||
+      (nativeSignIn &&
+        (await accessAssertionEmail(
+          request,
+          env.APPLICATION_SESSION_ACCESS_ISSUER,
+          audience,
+        )));
+    const email = verifiedEmail
+      ? verifiedEmail.trim().toLowerCase()
+      : undefined;
     if (!email)
       return Response.json(
         { code: "AUTHENTICATION_REQUIRED", message: "Sign in to continue." },
