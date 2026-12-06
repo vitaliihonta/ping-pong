@@ -28,7 +28,7 @@ class WatchVoiceService : WearableListenerService() {
         }
         app.watchScope.launch {
             try {
-                withTimeoutOrNull(15_000L) {
+                withTimeoutOrNull(WatchVoiceProtocol.clipTimeoutMillis) {
                     client.useVoiceChannel(channel) {
                         client.getInputStream(channel).awaitWearable().use { input ->
                             client.getOutputStream(channel).awaitWearable().use { output ->

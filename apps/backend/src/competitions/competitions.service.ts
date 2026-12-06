@@ -182,9 +182,8 @@ export class CompetitionsService {
     const pointTarget = (target: CorrectionCommandRow | undefined) =>
       target?.kind === "award_point" ? target.command_id : null;
     const undo = pointTarget(targets?.undo);
-    const redo = pointTarget(targets?.redo);
     const canScore = active.ended_at === null && game.status === "in_progress";
-    if (active.ended_at !== null || (!canScore && !undo && !redo))
+    if (active.ended_at !== null || (!canScore && !undo))
       throw apiError(
         409,
         "VOICE_GAME_UNAVAILABLE",
@@ -198,7 +197,6 @@ export class CompetitionsService {
         .filter(({ id }) => ids.has(id))
         .map(({ id, display_name }) => ({ id, name: display_name })),
       undo,
-      redo,
     };
   }
 

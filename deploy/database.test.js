@@ -542,14 +542,16 @@ test("NestJS player and competition API persists and authorizes requests through
 
   const fetchHttp = fetch;
   let failAvatarUpload = false;
-  let transcription = "Point for V";
+  let transcription = "Point for Alex, please";
   let voiceClips = 0;
   t.mock.method(globalThis, "fetch", (url, options) => {
     if (url === `http://${speechHostname}/transcribe`) {
       voiceClips++;
       return fetchSpeech(new Request(url, options), {
-        async run() {
-          return { text: transcription };
+        async run(model) {
+          return model === "@cf/openai/whisper-large-v3-turbo"
+            ? { text: transcription }
+            : { choices: [{ message: { content: "A" } }] };
         },
       });
     }
@@ -976,11 +978,8 @@ test("NestJS player and competition API persists and authorizes requests through
     competitionId: competition.id,
     gameId: game.id,
     accountId: alexId,
-    language: "en",
     historyVersion: game.historyVersion,
-    requirePrefix: false,
     preview: false,
-    aliases: [{ playerId: alexId, names: "V" }],
   };
   const fixture = Buffer.from(
     "524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000",
@@ -1020,7 +1019,7 @@ test("NestJS player and competition API persists and authorizes requests through
     (await (await prepare(alex, voiceMetadata)).json()).status,
     "unclear",
   );
-  transcription = "Point for V";
+  transcription = "Point for Alex, please";
   assert.equal(
     (await (await prepare(alex, voiceMetadata)).json()).status,
     "ready",
@@ -1034,6 +1033,22 @@ test("NestJS player and competition API persists and authorizes requests through
     await request(`${voice}/save`, { email: alex, data: attempt }),
     firstVoiceSave,
   );
+  transcription = "Скасовано";
+  const undo = { sessionId: attempt.sessionId, utteranceId: randomUUID() };
+  assert.equal(
+    (
+      await (
+        await prepare(alex, {
+          ...voiceMetadata,
+          ...undo,
+          historyVersion: firstVoiceSave.historyVersion,
+        })
+      ).json()
+    ).status,
+    "ready",
+  );
+  const undone = await request(`${voice}/save`, { email: alex, data: undo });
+  assert.equal(undone.players.find(({ id }) => id === alexId).score, 0);
 });
 
 test("the private D1 batch validates requests and rolls back a failed batch", async (t) => {

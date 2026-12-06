@@ -65,7 +65,7 @@ internal class WatchScoreboardState(
         get() = snapshot?.takeIf {
             it.organizer && it.game == selected && it.game.accountId == accountId &&
                 (connection == null || connection == REFRESHING_SCORE) &&
-                (it.canScore || listOfNotNull(it.undo, it.redo).any { target -> target.label != "Abandon game" })
+                (it.canScore || it.undo?.let { target -> target.label != "Abandon game" } == true)
         }?.game
     val voicePhoneId get() = phoneId.takeIf { voiceGame != null }
 

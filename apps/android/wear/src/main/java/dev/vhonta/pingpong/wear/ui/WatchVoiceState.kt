@@ -16,14 +16,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 import org.json.JSONObject
-
-internal data class VoiceSettings(
-    val language: VoiceLanguage = VoiceLanguage.English,
-    val requirePrefix: Boolean = false,
-    val keepScreenOn: Boolean = true,
-)
 
 internal class WatchVoiceState(
     private val scope: CoroutineScope,
@@ -36,9 +29,7 @@ internal class WatchVoiceState(
     private class Session(
         val game: WatchGame,
         val phoneId: String,
-        val settings: VoiceSettings,
         val preview: Boolean,
-        val aliases: Map<String, String>,
     ) {
         val id = UUID.randomUUID().toString()
         var historyVersion = 0L
@@ -49,7 +40,6 @@ internal class WatchVoiceState(
     private var listening: Job? = null
     val active get() = session != null
     val preview get() = session?.preview == true
-    val keepScreenOn get() = session?.settings?.keepScreenOn == true
     var status by mutableStateOf<String?>(null)
         private set
     var lastHeard by mutableStateOf<String?>(null)
@@ -76,7 +66,7 @@ internal class WatchVoiceState(
         status = "Allow microphone access in Settings to use voice scoring."
     }
 
-    fun start(game: WatchGame, settings: VoiceSettings, aliases: Map<String, String>, preview: Boolean): Boolean {
+    fun start(game: WatchGame, preview: Boolean): Boolean {
         if (active) return false
         val phoneId = scoreboard.voicePhoneId
         if (phoneId == null || scoreboard.voiceGame != game || !scoreboard.canWrite || isWatchLocked()) {
@@ -84,7 +74,7 @@ internal class WatchVoiceState(
             return false
         }
 
-        val current = Session(game, phoneId, settings, preview, aliases.toMap())
+        val current = Session(game, phoneId, preview)
         session = current
         status = "Opening microphone…"
         lastHeard = null
@@ -130,10 +120,7 @@ internal class WatchVoiceState(
     private suspend fun process(current: Session, version: Long, audio: ByteArray) {
         val utterance = UUID.randomUUID().toString()
         val scope = current.game.json().put("sessionId", current.id).put("utteranceId", utterance)
-        val aliases = current.aliases.map { (id, names) -> JSONObject().put("playerId", id).put("names", names) }
-        val metadata = JSONObject(scope.toString()).put("language", current.settings.language.tag)
-            .put("preview", current.preview).put("historyVersion", version).put("aliases", JSONArray(aliases))
-            .put("requirePrefix", current.settings.requirePrefix)
+        val metadata = JSONObject(scope.toString()).put("preview", current.preview).put("historyVersion", version)
         lastHeard = null
         status = "Sending speech to Whisper…"
         var saving = false
@@ -143,7 +130,7 @@ internal class WatchVoiceState(
             if (current.preview) lastHeard = reply.optString("transcript").takeIf { it.isNotBlank() }
             status = when (reply.optString("status")) {
                 "preview" -> reply.optString("label")
-                "unclear" -> "Command unclear. Try a distinct name."
+                "unclear" -> "Say who scored or say “cancel”."
                 "ineligible" -> "That score change is unavailable."
                 "rejected" -> reply.optString("message").ifBlank { "Command rejected. Try again." }
                 "ready" -> {

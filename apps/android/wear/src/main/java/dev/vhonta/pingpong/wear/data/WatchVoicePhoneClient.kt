@@ -16,7 +16,7 @@ internal class WatchVoicePhoneClient(context: Context) {
     private val channels = Wearable.getChannelClient(context)
     private val messages = Wearable.getMessageClient(context)
 
-    suspend fun transcribe(phoneId: String, metadata: JSONObject, wav: ByteArray): JSONObject = withTimeout(15_000L) {
+    suspend fun transcribe(phoneId: String, metadata: JSONObject, wav: ByteArray): JSONObject = withTimeout(WatchVoiceProtocol.clipTimeoutMillis) {
         val packet = WatchVoiceProtocol.pack(metadata, wav)
         val channel = channels.openChannel(phoneId, WatchVoiceProtocol.clipPath).awaitWearable()
         channels.useVoiceChannel(channel) {

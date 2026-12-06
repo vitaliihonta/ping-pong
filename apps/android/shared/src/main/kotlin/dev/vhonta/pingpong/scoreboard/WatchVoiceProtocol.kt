@@ -20,6 +20,7 @@ internal object WatchVoiceProtocol {
     const val savePath = "/ping-pong/voice/v1/save"
     const val contentType = "application/vnd.ping-pong.voice"
     const val responseLimit = 4096
+    const val clipTimeoutMillis = 20_000L
 
     private const val metadataLimit = 4096
     private const val maxClipBytes = 44 + 6 * 16000 * 2

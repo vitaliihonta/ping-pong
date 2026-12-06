@@ -3,14 +3,19 @@ import { apiError } from "../api-errors.ts";
 
 @Injectable()
 export class SpeechClient {
-  async transcribe(audio: Buffer, language: string) {
+  async transcribe(audio: Buffer, players: readonly string[]) {
     const response = await fetch(
       "http://ping-pong-speech.internal/transcribe",
       {
         method: "POST",
-        headers: { "Content-Type": "audio/wav", "X-Voice-Language": language },
+        headers: {
+          "Content-Type": "audio/wav",
+          "X-Voice-Players": encodeURIComponent(
+            JSON.stringify(players.map((name) => name.slice(0, 160))),
+          ),
+        },
         body: audio,
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(12_000),
       },
     ).catch(() => undefined);
     if (response?.status === 400)
@@ -30,13 +35,18 @@ export class SpeechClient {
       !payload ||
       typeof payload !== "object" ||
       !("text" in payload) ||
-      typeof payload.text !== "string"
+      typeof payload.text !== "string" ||
+      !("intent" in payload) ||
+      (payload.intent !== "undo" &&
+        payload.intent !== "player1" &&
+        payload.intent !== "player2" &&
+        payload.intent !== "none")
     )
       throw apiError(
         503,
         "SPEECH_UNAVAILABLE",
         "Whisper returned an invalid response.",
       );
-    return payload.text;
+    return { text: payload.text, intent: payload.intent };
   }
 }

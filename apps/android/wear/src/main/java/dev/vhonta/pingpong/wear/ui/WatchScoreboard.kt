@@ -15,12 +15,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +43,7 @@ import dev.vhonta.pingpong.scoreboard.WatchCommandKind
 import dev.vhonta.pingpong.scoreboard.WatchGame
 import dev.vhonta.pingpong.scoreboard.WatchPlayer
 import dev.vhonta.pingpong.scoreboard.WatchSnapshot
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun WatchScoreboard(state: WatchScoreboardState, voice: WatchVoiceState) {
@@ -55,19 +52,8 @@ internal fun WatchScoreboard(state: WatchScoreboardState, voice: WatchVoiceState
         if (game == null) {
             WatchGameOffers(state)
         } else {
-            var showVoice by remember { mutableStateOf(false) }
-            var settings by remember { mutableStateOf(VoiceSettings()) }
-            val aliases = remember { mutableStateMapOf<String, String>() }
-            BackHandler { if (showVoice) showVoice = false else state.showOffers() }
-
-            if (showVoice) {
-                WatchVoicePage(
-                    state, voice, game, settings, { settings = it }, aliases,
-                    onAlias = { id, alias -> aliases[id] = alias }, onBack = { showVoice = false },
-                )
-            } else {
-                WatchGamePages(game, state, voice, onVoice = { showVoice = true })
-            }
+            BackHandler { state.showOffers() }
+            WatchGamePages(game, state, voice)
         }
     }
 }
@@ -109,8 +95,10 @@ private fun WatchGameOffers(state: WatchScoreboardState) {
 }
 
 @Composable
-private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState, voice: WatchVoiceState, onVoice: () -> Unit) {
+private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState, voice: WatchVoiceState) {
     val pagerState = rememberPagerState(pageCount = { 2 })
+    val scope = rememberCoroutineScope()
+    val armVoice = rememberVoiceArm(voice, game) { scope.launch { pagerState.scrollToPage(0) } }
     val snapshot = state.snapshot
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -128,7 +116,7 @@ private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState, voice: 
                         PointsPage(snapshot, state, voice)
                     }
                 } else {
-                    ManagementPage(game, snapshot, state, voice, onVoice)
+                    ManagementPage(game, snapshot, state, voice, armVoice)
                 }
             }
         }
@@ -230,7 +218,7 @@ private fun ManagementPage(
     snapshot: WatchSnapshot?,
     state: WatchScoreboardState,
     voice: WatchVoiceState,
-    onVoice: () -> Unit,
+    armVoice: (Boolean) -> Unit,
 ) {
     val invitation = state.invitation
     val connection = state.connection
@@ -241,6 +229,18 @@ private fun ManagementPage(
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         autoCentering = null,
     ) {
+        if (snapshot?.organizer == true) {
+            if (voice.active) {
+                item { ScoreButton("Stop voice", enabled = true, onClick = { voice.stop() }) }
+                item { StatusText(if (voice.preview) "Preview · scores stay unchanged" else "Voice armed") }
+            } else {
+                val canArm = state.voiceGame == game && state.canWrite
+                item { ScoreButton("Arm voice", canArm, detail = "Cloudflare transcription") { armVoice(false) } }
+                item { ScoreButton("Preview commands", canArm) { armVoice(true) } }
+            }
+            voice.status?.let { status -> item { StatusText(status) } }
+            voice.lastHeard?.let { heard -> item { StatusText("Heard “$heard”") } }
+        }
         if (snapshot != null) {
             if (state.pendingGame == game) {
                 item { ScoreButton("Retry same action", state.canRetry, onClick = state::retry) }
@@ -263,13 +263,6 @@ private fun ManagementPage(
         }
         if (invitation != null && invitation.game == game && connection == null) {
             item { ScoreButton("Open on phone", enabled = !state.busy) { state.openOnPhone(invitation) } }
-        }
-        if (snapshot?.organizer == true) {
-            if (voice.active) {
-                item { ScoreButton("Stop voice", enabled = true, onClick = { voice.stop() }) }
-            } else {
-                item { ScoreButton("Voice scoring", enabled = true, onClick = onVoice) }
-            }
         }
         item { ScoreButton("Games", enabled = !state.busy, onClick = state::showOffers) }
         snapshot?.result?.let { result -> item { StatusText(result) } }

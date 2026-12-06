@@ -6,11 +6,11 @@ Allow an organizer holding a paddle to operate the active game by speaking playe
 
 ### Requirement: Score successive rallies hands-free
 
-After one activation for the selected game, Wear OS and the web scoreboard SHALL accept successive point commands without another tap between rallies. Whisper on Cloudflare Workers AI SHALL be the sole speech recognizer. The organizer SHALL be able to select English, Ukrainian or Czech and use both point-first and name-first forms.
+After one activation for the selected game, Wear OS and the web scoreboard SHALL interpret successive commands in English, Ukrainian or Czech without a language selection. Whisper on Cloudflare Workers AI SHALL transcribe speech. Commands SHALL refer to the current players by profile name without requiring per-game setup.
 
 #### Scenario: Both forms mean one point
 
-- **WHEN** the organizer says “Point for Anna” or “Anna one”, “Бал для Анни” or “Анна один”, or “Bod pro Annu” or “Anna jedna” in the selected language
+- **WHEN** the organizer asks for one point for Anna in English, Ukrainian or Czech, including “Point for Anna” and “Anna one”
 - **THEN** each distinct accepted utterance awards exactly one point to Anna at any current score
 
 #### Scenario: Hands occupied
@@ -23,11 +23,10 @@ After one activation for the selected game, Wear OS and the web scoreboard SHALL
 - **WHEN** a name matches both players or a phrase cannot be resolved
 - **THEN** the score stays the same and the armed client asks the organizer to try again with a distinct spoken name
 
-#### Scenario: A single-letter player alias
+#### Scenario: A short pause within a command
 
-- **GIVEN** one player in the selected game has the distinct spoken alias `V`
-- **WHEN** the organizer says “Point for V” and Whisper transcribes that command
-- **THEN** the system awards that player exactly one point
+- **WHEN** the organizer says a player's name, pauses for less than one second, and then says “one”
+- **THEN** both parts reach the recognizer in the same clip and a name alone does not award a point
 
 #### Scenario: A malformed transcript
 
@@ -36,7 +35,17 @@ After one activation for the selected game, Wear OS and the web scoreboard SHALL
 
 ### Requirement: Keep voice actions scoped to the game
 
-Voice commands SHALL use the same authenticated point and correction rules as manual controls. Only a final, unambiguous command in an armed organizer session SHALL cause a write. Voice Undo point and Redo point SHALL act only on eligible points.
+Voice commands SHALL use the same authenticated point and correction rules as manual controls. Only a final, unambiguous point or undo command in an armed organizer session SHALL cause a write. Voice undo SHALL act only on the latest eligible point. Redo SHALL remain available through eligible manual controls.
+
+#### Scenario: Cancel the previous point in natural language
+
+- **WHEN** the organizer says “Canceled”, “Скасовано”, “Zrušeno”, or another clear request to undo the previous point in one of the three languages
+- **THEN** the system undoes the last eligible point in the active game
+
+#### Scenario: Request spoken redo
+
+- **WHEN** the organizer asks to redo or restore a point by voice
+- **THEN** the score and history stay the same
 
 #### Scenario: Repeated delivery of one clip
 

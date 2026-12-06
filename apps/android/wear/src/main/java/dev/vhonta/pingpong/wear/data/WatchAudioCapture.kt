@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 
 private const val SAMPLE_RATE = 16000
 private const val FRAME_SIZE = SAMPLE_RATE / 50
+private const val END_PAUSE_FRAMES = 50 // One second of silence at 20 ms per frame.
 
 internal sealed interface WatchCapture {
     data object Ready : WatchCapture
@@ -92,9 +93,9 @@ private class WatchSpeechClips {
                 dropping = true
                 return WatchCapture.Discarded
             }
-            if (quietFrames >= 20) {
+            if (quietFrames >= END_PAUSE_FRAMES) {
                 speech = null
-                return WatchCapture.Clip(wav(clip))
+                return WatchCapture.Clip(wav(clip.dropLast(END_PAUSE_FRAMES - 10)))
             }
             return null
         }

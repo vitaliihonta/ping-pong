@@ -1,4 +1,5 @@
 const outputRate = 16000;
+const endPauseFrames = 50; // One second of silence at 20 ms per frame.
 
 function wave(frames, frameSize) {
   const input = new Float32Array(frames.length * frameSize);
@@ -87,8 +88,11 @@ class VoiceCaptureWorklet extends AudioWorkletProcessor {
         this.speech = null;
         this.discard = true;
         this.port.postMessage({ type: "discarded" });
-      } else if (this.quietFrames >= 20) {
-        const audio = wave(this.speech, this.frameSize);
+      } else if (this.quietFrames >= endPauseFrames) {
+        const audio = wave(
+          this.speech.slice(0, -(endPauseFrames - 10)),
+          this.frameSize,
+        );
         this.speech = null;
         this.port.postMessage({ type: "clip", audio }, [audio]);
       }

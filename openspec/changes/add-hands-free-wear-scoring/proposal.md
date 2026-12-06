@@ -6,9 +6,9 @@ A player holding a paddle should be able to record successive rallies without op
 
 ## What Changes
 
-- Arm voice once per game on Wear OS or the web scoreboard and recognize both point-first and name-first commands in English, Ukrainian and Czech.
+- Arm voice directly from the Wear OS game actions or the web scoreboard. Detect English, Ukrainian or Czech automatically and wait through short pauses within a command.
 - Replace native recognition and the recognizer selector with Whisper on Cloudflare Workers AI. Capture short speech clips on the watch and forward them through the signed-in phone.
-- Resolve complete commands against the active game in NestJS. Reuse the saved score and correction rules and acknowledge committed changes on the watch.
+- Interpret natural scoring and undo commands using the two players' profile names. Leave redo on manual controls and defer spoken aliases to the player profile feature.
 - Let the web scoreboard capture clips directly from the browser microphone. Show capture, transcription and command matching in preview on both clients.
 
 ## Capabilities

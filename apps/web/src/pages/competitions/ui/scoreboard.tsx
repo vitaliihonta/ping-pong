@@ -311,16 +311,14 @@ function Scoreboard({
       {correction.error && <RequestError error={correction.error} />}
       {gameOrganizer && (
         <ScoreboardVoice
-          competition={competition}
           game={game}
           playerId={playerId}
           refresh={refresh}
           enabled={
             canScore ||
             (canCorrect &&
-              [correction.target("undo"), correction.target("redo")].some(
-                (target) => target && target.label !== "Abandon game",
-              ))
+              !!correction.target("undo") &&
+              correction.target("undo")?.label !== "Abandon game")
           }
           saved={refreshSaved}
         />

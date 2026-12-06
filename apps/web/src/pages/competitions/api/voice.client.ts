@@ -1,14 +1,6 @@
 import type { CompetitionGame } from "@/entities/competition";
 import { request } from "@/shared/api/request";
 
-export type VoiceLanguage = "en" | "uk" | "cs";
-
-export type VoiceSettings = {
-  language: VoiceLanguage;
-  requirePrefix: boolean;
-  aliases: { playerId: string; names: string }[];
-};
-
 type VoiceGame = { accountId: string; competitionId: string; gameId: string };
 type VoiceAction = { sessionId: string; utteranceId: string };
 
@@ -23,8 +15,7 @@ function path(game: VoiceGame, step: "prepare" | "save") {
 
 export function prepareVoice(
   game: VoiceGame,
-  metadata: VoiceAction &
-    VoiceSettings & { historyVersion: number; preview: boolean },
+  metadata: VoiceAction & { historyVersion: number; preview: boolean },
   audio: ArrayBuffer,
   signal: AbortSignal,
 ) {

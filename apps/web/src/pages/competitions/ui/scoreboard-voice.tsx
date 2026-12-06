@@ -5,46 +5,27 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  type Competition,
-  type CompetitionGame,
-  displayName,
-} from "@/entities/competition";
+import type { CompetitionGame } from "@/entities/competition";
 import { ApiError } from "@/shared/api/request";
-import {
-  prepareVoice,
-  saveVoice,
-  type VoiceLanguage,
-} from "../api/voice.client";
+import { prepareVoice, saveVoice } from "../api/voice.client";
 import {
   type CaptureEvent,
   openVoiceMicrophone,
 } from "../model/browser-voice-capture";
 
-const languageExamples = {
-  en: "Point for Anna / Anna one · Undo point / Redo point",
-  uk: "Бал для Анни / Анна один · Скасуй бал / Поверни бал",
-  cs: "Bod pro Annu / Anna jedna · Vrať bod / Obnov bod",
-};
-
 export function ScoreboardVoice({
-  competition,
   game,
   playerId,
   enabled,
   refresh,
   saved,
 }: {
-  competition: Competition;
   game: CompetitionGame;
   playerId: string;
   enabled: boolean;
   refresh: () => void;
   saved: (game: CompetitionGame) => Promise<void>;
 }) {
-  const [language, setLanguage] = useState<VoiceLanguage>("en");
-  const [aliases, setAliases] = useState<Record<string, string>>({});
-  const [requirePrefix, setRequirePrefix] = useState(false);
   const [mode, setMode] = useState<"preview" | "live" | null>(null);
   const [status, setStatus] = useState("");
   const [transcript, setTranscript] = useState("");
@@ -105,16 +86,8 @@ export function ScoreboardVoice({
     const sessionId = crypto.randomUUID();
     const scope = {
       accountId: playerId,
-      competitionId: competition.id,
+      competitionId: game.competitionId,
       gameId: game.id,
-    };
-    const settings = {
-      language,
-      requirePrefix,
-      aliases: Object.entries(aliases).map(([id, names]) => ({
-        playerId: id,
-        names,
-      })),
     };
     let sending = false;
     let capturedVersion = historyVersion.current;
@@ -153,9 +126,9 @@ export function ScoreboardVoice({
       try {
         const prepared = await prepareVoice(
           scope,
-          { ...settings, ...action, historyVersion: capturedVersion, preview },
+          { ...action, historyVersion: capturedVersion, preview },
           event.audio,
-          AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+          AbortSignal.any([signal, AbortSignal.timeout(16_000)]),
         );
         if (!current()) return;
         if ("transcript" in prepared && preview)
@@ -165,7 +138,7 @@ export function ScoreboardVoice({
             setStatus(prepared.label);
             break;
           case "unclear":
-            setStatus("Command unclear. Try a distinct name.");
+            setStatus("Command unclear. Try saying who scored or “cancel”.");
             break;
           case "ineligible":
             setStatus("That score change is unavailable.");
@@ -228,62 +201,9 @@ export function ScoreboardVoice({
   }
 
   return (
-    <details
-      className="space-y-3 rounded-md border p-3"
-      onToggle={(event) => {
-        if (!event.currentTarget.open && active.current) stop("Voice off");
-      }}
-    >
-      <summary className="cursor-pointer font-semibold">
-        Voice scoring{mode ? " · Armed" : ""}
-      </summary>
+    <div className="space-y-2 rounded-md border p-3">
       <p className="text-sm text-muted-foreground">
-        While armed, speech clips are sent to Cloudflare for Whisper
-        transcription.
-      </p>
-      <fieldset
-        disabled={mode !== null}
-        className="flex flex-wrap gap-3 disabled:opacity-70"
-      >
-        <label className="grid gap-1 text-sm">
-          Language
-          <select
-            className="rounded border bg-card p-2"
-            value={language}
-            onChange={(event) =>
-              setLanguage(event.currentTarget.value as VoiceLanguage)
-            }
-          >
-            <option value="en">English</option>
-            <option value="uk">Українська</option>
-            <option value="cs">Čeština</option>
-          </select>
-        </label>
-        {game.players.map(({ id }) => (
-          <label key={id} className="grid gap-1 text-sm">
-            Aliases for {displayName(competition, id)}
-            <input
-              className="w-44 rounded border bg-card p-2"
-              maxLength={160}
-              placeholder="Comma-separated"
-              value={aliases[id] ?? ""}
-              onChange={(event) =>
-                setAliases({ ...aliases, [id]: event.currentTarget.value })
-              }
-            />
-          </label>
-        ))}
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={requirePrefix}
-            onChange={(event) => setRequirePrefix(event.currentTarget.checked)}
-          />
-          Say “Ping Pong” first
-        </label>
-      </fieldset>
-      <p className="text-sm text-muted-foreground">
-        {languageExamples[language]}
+        While armed, speech clips are processed by Cloudflare.
       </p>
       <div className="flex flex-wrap gap-2">
         {mode ? (
@@ -300,17 +220,17 @@ export function ScoreboardVoice({
               type="button"
               className="action"
               disabled={!enabled}
-              onClick={() => void arm(true)}
-            >
-              Preview commands
-            </button>
-            <button
-              type="button"
-              className="action"
-              disabled={!enabled}
               onClick={() => void arm(false)}
             >
               Arm voice
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-md border px-3 hover:bg-secondary disabled:opacity-50"
+              disabled={!enabled}
+              onClick={() => void arm(true)}
+            >
+              Preview commands
             </button>
           </>
         )}
@@ -320,6 +240,6 @@ export function ScoreboardVoice({
         {status}
         {transcript && <p>Heard “{transcript}”</p>}
       </div>
-    </details>
+    </div>
   );
 }

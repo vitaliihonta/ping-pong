@@ -6,7 +6,6 @@ import type {
   VoiceCommit,
   VoicePrepare,
 } from "./http/competition-voice.dto.ts";
-import { matchVoiceCommand } from "./voice-commands.ts";
 
 type VoiceScope = {
   actorId: string;
@@ -17,7 +16,7 @@ type VoiceScope = {
 
 type PreparedAction =
   | { kind: "point"; playerId: string }
-  | { kind: "undo" | "redo"; targetId: string; expectedSequence: number };
+  | { kind: "undo"; targetId: string; expectedSequence: number };
 
 function actionKey(scope: VoiceScope, input: VoiceCommit) {
   return [
@@ -74,33 +73,30 @@ export class CompetitionVoiceService {
         competitionId,
         gameId,
       );
-      const transcript = await this.speech.transcribe(audio, input.language);
-      const command = matchVoiceCommand(
-        transcript,
-        input.language,
-        game.players,
-        input.aliases,
-        input.requirePrefix,
+      const { text: transcript, intent } = await this.speech.transcribe(
+        audio,
+        game.players.map(({ name }) => name),
       );
-      if (!command) return { status: "unclear", transcript } as const;
+      if (intent === "none") return { status: "unclear", transcript } as const;
 
       let action: PreparedAction;
       let label: string;
-      if (command.kind === "point") {
-        if (!game.canScore)
-          return { status: "ineligible", transcript } as const;
-        action = command;
-        label = `Point for ${game.players.find(({ id }) => id === command.playerId)?.name ?? "player"}`;
-      } else {
-        const targetId = game[command.kind];
+      if (intent === "undo") {
+        const targetId = game.undo;
         if (!targetId || game.historyVersion !== input.historyVersion)
           return { status: "ineligible", transcript } as const;
         action = {
-          kind: command.kind,
+          kind: "undo",
           targetId,
           expectedSequence: input.historyVersion,
         };
-        label = command.kind === "undo" ? "Undo point" : "Redo point";
+        label = "Undo point";
+      } else {
+        const player = game.players[intent === "player1" ? 0 : 1];
+        if (!game.canScore || !player)
+          return { status: "ineligible", transcript } as const;
+        action = { kind: "point", playerId: player.id };
+        label = `Point for ${player.name}`;
       }
 
       if (input.preview)

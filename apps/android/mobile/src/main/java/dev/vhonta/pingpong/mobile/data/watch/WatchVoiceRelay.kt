@@ -30,7 +30,7 @@ internal class WatchVoiceRelay(private val session: SessionState) {
         val result = session.authenticated { token ->
             withContext(Dispatchers.IO) {
                 val data = requestBytes("$apiOrigin/api/${action.path}/prepare", WatchVoiceProtocol.contentType,
-                    packet, bearer = token, responseLimit = WatchVoiceProtocol.responseLimit)
+                    packet, bearer = token, responseLimit = WatchVoiceProtocol.responseLimit, readTimeoutMillis = 15_000)
                 JSONObject(data.decodeToString())
             }
         }

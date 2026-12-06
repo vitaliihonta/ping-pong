@@ -2,20 +2,20 @@
 
 ## 1. Backend and Cloudflare Worker
 
-- [x] 1.1 Add the private Workers AI gateway with bounded WAV input and fixed Whisper transcription. Verify the input, language, and failure handling with a mocked AI binding.
-- [x] 1.2 Add authenticated voice prepare and save endpoints. Verify complete command matching, player aliases including `V`, rejection of `.4 V`, preview isolation, organizer authorization, stale corrections and idempotent saves with a stub transcript.
+- [x] 1.1 Verify the private Workers AI gateway with mocked automatic-language Whisper transcription, roster-scoped intent interpretation and natural undo.
+- [x] 1.2 Verify authenticated point and undo preparation, rejection of malformed transcripts, preview isolation, organizer authorization, stale corrections and idempotent saves.
 
 ## 2. Web scoreboard
 
-- [x] 2.1 Add browser microphone capture and local clip segmentation, scoped to an armed scoreboard. Verify the web type check and production bundle.
-- [x] 2.2 Add preview and live voice controls using the shared API, including player aliases and late-result rejection. Verify request mapping and that saved results refresh the existing competition query.
+- [x] 2.1 Verify browser microphone capture holds a short intra-command pause and emits the same bounded clips.
+- [x] 2.2 Replace per-game settings with direct arm and preview controls. Verify the web type check, production bundle, and existing competition query refresh.
 
 ## 3. Android phone and Wear OS
 
 - [x] 3.1 Relay bounded audio and scoring requests through the Android phone's authenticated application session. Verify the phone compiles and the relay preserves utterance, game and session identity.
-- [x] 3.2 Replace Wear OS native recognition with armed microphone capture and Whisper preview, live scoring and saved haptics. Verify obsolete recognition service wiring is removed, run Android release assembly and lint.
+- [x] 3.2 Start voice directly from game actions and hold one second of quiet before sending. Verify release assembly and lint on Android.
 
 ## 4. Owner acceptance trials
 
-- [ ] 4.1 In the browser, try preview first and then live scoring in English, Ukrainian and Czech. Verify both command forms, “Point for V”, undo/redo, disarming while a transcript is pending, and unchanged manual controls.
-- [ ] 4.2 On paired Android and Wear OS devices, play a full game per language with the wrist down. Verify both command forms, undo/redo, manual `+1`, missed and false awards during background conversation, save latency, battery use, disconnect recovery and agreement across scoreboards.
+- [ ] 4.1 In browser preview and live scoring, switch among English, Ukrainian and Czech without rearming. Verify a pause before “one”, natural cancellation, ignored spoken redo, disarming while a transcript is pending, and unchanged manual controls.
+- [ ] 4.2 On paired Android and Wear OS devices, exercise scoring in all three languages with the wrist down. Verify the pause and cancellation cases, manual `+1` and redo, missed and false awards, save latency, battery use, disconnect recovery and agreement across scoreboards.
