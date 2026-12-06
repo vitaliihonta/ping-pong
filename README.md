@@ -146,18 +146,16 @@ Both apps use the application ID `dev.vhonta.pingpong`. Sign both with the same 
 
 ### Local phone emulator on Apple Silicon
 
-Install Coursier and Google's Android command-line tools. With Homebrew, run `brew install coursier` and `brew install --cask android-commandlinetools`. Coursier sets `JAVA_HOME` to Temurin 17 for the current shell. Set `ANDROID_HOME` before running the commands if you use the SDK from Android Studio or another location.
+Install Coursier and Google's Android command-line tools. With Homebrew, run `brew install coursier` and `brew install --cask android-commandlinetools`. Set `ANDROID_HOME` before running the commands if you use the SDK from Android Studio or another location.
 
 From the project root, run setup, review the Android SDK licenses when prompted, then start the emulator.
 
 ```sh
-eval "$(cs java --jvm temurin:17 --architecture arm64 --env)"
-export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 ./apps/android/emulator setup
 ./apps/android/emulator start
 ```
 
-Run the Coursier command in each new terminal before building and use `java -version` to verify the selected JDK. The Android build and lint Make targets use `ANDROID_HOME` or `ANDROID_SDK_ROOT` when set and otherwise look in the standard Android Studio and Homebrew SDK locations. For direct Gradle commands, set `ANDROID_HOME` or configure `sdk.dir` in `apps/android/local.properties`.
+The emulator script and Android Make targets use `JAVA_HOME` if it points to JDK 17 or newer. Otherwise they select Temurin 17 with Coursier or use a compatible system JDK. For direct Gradle commands from `apps/android`, run `export JAVA_HOME="$(./jdk-home)"` first. The Android Make targets also discover SDKs in the standard Android Studio and Homebrew locations. For a custom SDK, set `ANDROID_HOME` or configure `sdk.dir` in `apps/android/local.properties` for Gradle.
 
 Setup creates `Ping_Pong_Dev_API_35`, a Pixel 6 with the Android 35 ARM64 system image and laptop keyboard input enabled. It installs SDK Platform 36 and Build Tools 35.0.0 for the app build. Android SDK Manager supplies the available revisions of the emulator, platform tools, and system image. The AVD keeps installed apps and sign-in state across launches.
 

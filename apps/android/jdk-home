@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+supports_android() {
+    local version major
+    [[ -x "$1/bin/javac" ]] || return 1
+    version="$("$1/bin/javac" -version 2>&1)" || return 1
+    version=${version#javac }
+    major=${version%%[.+-]*}
+    [[ "$major" =~ ^[0-9]+$ ]] && (( major >= 17 ))
+}
+
+if [[ -n "${JAVA_HOME:-}" ]] && supports_android "$JAVA_HOME"; then
+    printf '%s\n' "$JAVA_HOME"
+    exit
+fi
+
+if command -v cs >/dev/null; then
+    coursier_args=(--jvm temurin:17)
+    if [[ "$(uname -s):$(uname -m)" == Darwin:arm64 ]]; then
+        coursier_args+=(--architecture arm64)
+    fi
+    if jdk="$(cs java-home "${coursier_args[@]}")" && supports_android "$jdk"; then
+        printf '%s\n' "$jdk"
+        exit
+    fi
+fi
+
+if [[ -x /usr/libexec/java_home ]] &&
+    jdk="$(/usr/libexec/java_home -v '17+' 2>/dev/null)" && supports_android "$jdk"; then
+    printf '%s\n' "$jdk"
+    exit
+fi
+
+if jdk="$(java -XshowSettings:properties -version 2>&1 | awk -F ' = ' '/^[[:space:]]*java\.home = / { print $2 }')" &&
+    [[ -n "$jdk" ]] && supports_android "$jdk"; then
+    printf '%s\n' "$jdk"
+    exit
+fi
+
+printf '%s\n' 'Android requires JDK 17 or newer. Install Coursier or set JAVA_HOME to a compatible JDK.' >&2
+exit 1

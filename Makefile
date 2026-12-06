@@ -1,6 +1,7 @@
 .PHONY: help install dev check test build start d1-migrate-local d1-migrate-remote deploy-worker android-build android-mobile-lint android-wear-lint emulator-setup emulator-start emulator-install
 
 android_sdk = $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(firstword $(wildcard $(HOME)/Library/Android/sdk /opt/homebrew/share/android-commandlinetools $(HOME)/Android/Sdk)))
+android_gradle = cd apps/android && JAVA_HOME="$$(./jdk-home)" && export JAVA_HOME && ./gradlew
 
 help:
 	@printf '%s\n' \
@@ -50,13 +51,13 @@ deploy-worker:
 android-build android-mobile-lint android-wear-lint: export ANDROID_HOME := $(android_sdk)
 
 android-build:
-	cd apps/android && ./gradlew :mobile:assembleDebug :wear:assembleDebug
+	$(android_gradle) :mobile:assembleDebug :wear:assembleDebug
 
 android-mobile-lint:
-	cd apps/android && ./gradlew :mobile:lintDebug
+	$(android_gradle) :mobile:lintDebug
 
 android-wear-lint:
-	cd apps/android && ./gradlew :wear:lintDebug
+	$(android_gradle) :wear:lintDebug
 
 emulator-setup:
 	./apps/android/emulator setup
