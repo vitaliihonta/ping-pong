@@ -197,7 +197,9 @@ internal fun CompetitionDetailScreen(
         EndCompetition(competition, state.busy, state::endCompetition)
     }
     if (summary.isOpen) {
-        CompetitionGameForm(summary, state.busy, state::addCompetitionGame)
+        if (summary.roster.any { it.id == profile.id }) {
+            CompetitionGameForm(summary, profile.id, state.busy, state::addCompetitionGame)
+        }
     }
     Text("Roster", style = MaterialTheme.typography.titleMedium)
     Card(Modifier.fillMaxWidth()) {
@@ -238,15 +240,16 @@ internal fun CompetitionDetailScreen(
 @Composable
 private fun CompetitionGameForm(
     summary: CompetitionSummary,
+    playerId: String,
     busy: Boolean,
     addGame: (CompetitionGameSetup) -> Unit,
 ) {
-    var firstId by rememberSaveable(summary.id) { mutableStateOf("") }
     var secondId by rememberSaveable(summary.id) { mutableStateOf("") }
     var target by rememberSaveable(summary.id) { mutableStateOf(11) }
-    val fixedPair = summary.roster.size == 2
-    val first = if (fixedPair) summary.roster[0] else summary.roster.find { it.id == firstId }
-    val second = if (fixedPair) summary.roster[1] else summary.roster.find { it.id == secondId }
+    val first = summary.roster.find { it.id == playerId }
+    val other = summary.roster.filterNot { it.id == playerId }.firstOrNull()
+    val fixedPair = summary.roster.size == 2 && first != null && other != null
+    val second = if (fixedPair) other else summary.roster.find { it.id == secondId }
     Card(Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(UchihaTokens.spaceLarge.dp),
@@ -254,19 +257,13 @@ private fun CompetitionGameForm(
         ) {
             Text("Start a game", style = MaterialTheme.typography.titleMedium)
             if (fixedPair) {
-                Text(summary.roster.joinToString(" vs ") { it.displayName })
+                Text("${first?.displayName} vs ${other?.displayName}")
             } else {
+                Text(first?.displayName.orEmpty())
                 CompetitionPicker(
-                    label = "First player",
-                    selection = first?.displayName.orEmpty(),
-                    options = summary.roster.filterNot { it.id == secondId },
-                    enabled = !busy,
-                    select = { firstId = it.id },
-                )
-                CompetitionPicker(
-                    label = "Second player",
+                    label = "Opponent",
                     selection = second?.displayName.orEmpty(),
-                    options = summary.roster.filterNot { it.id == firstId },
+                    options = summary.roster.filterNot { it.id == playerId },
                     enabled = !busy,
                     select = { secondId = it.id },
                 )

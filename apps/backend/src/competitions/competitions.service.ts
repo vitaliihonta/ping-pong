@@ -142,19 +142,21 @@ export class CompetitionsService {
     if (
       firstId === secondId ||
       !rosterIds.has(firstId) ||
-      !rosterIds.has(secondId)
+      !rosterIds.has(secondId) ||
+      !rosterIds.has(creatorId) ||
+      (creatorId !== firstId && creatorId !== secondId)
     ) {
       throw apiError(
         400,
         "INVALID_GAME_PLAYERS",
-        "Choose two distinct players from the roster.",
+        "Choose yourself and one distinct player from the roster.",
       );
     }
 
     return this.insertGame(id, creatorId, firstId, secondId, input.target);
   }
 
-  async rematch(organizerId: string, id: string, gameId: string) {
+  async rematch(playerId: string, id: string, gameId: string) {
     const { competition, game } = await this.dao.findWithGame(id, gameId);
     const savedCompetition = requireCompetition(competition);
     if (savedCompetition.ended_at !== null) {
@@ -167,7 +169,23 @@ export class CompetitionsService {
         "The game does not exist in this competition.",
       );
     }
-    requireOrganizer(savedCompetition, organizerId);
+    if (game.creator_id !== playerId) {
+      throw apiError(
+        403,
+        "NOT_GAME_ORGANIZER",
+        "Only the game organizer can do this.",
+      );
+    }
+    if (
+      game.creator_id !== game.first_player_id &&
+      game.creator_id !== game.second_player_id
+    ) {
+      throw apiError(
+        409,
+        "GAME_NOT_ELIGIBLE_FOR_REMATCH",
+        "The game organizer must be a player in the game.",
+      );
+    }
     if (game.status !== "finished") {
       throw apiError(
         409,
@@ -177,7 +195,7 @@ export class CompetitionsService {
     }
     return this.insertGame(
       id,
-      organizerId,
+      game.creator_id,
       game.first_player_id,
       game.second_player_id,
       game.target,
@@ -210,7 +228,7 @@ export class CompetitionsService {
   }
 
   async awardPoint(
-    organizerId: string,
+    callerId: string,
     id: string,
     gameId: string,
     input: { playerId: string; actionId: string },
@@ -224,7 +242,13 @@ export class CompetitionsService {
         "The game does not exist in this competition.",
       );
     }
-    requireOrganizer(savedCompetition, organizerId);
+    if (game.creator_id !== callerId) {
+      throw apiError(
+        403,
+        "NOT_GAME_ORGANIZER",
+        "Only the game organizer can do this.",
+      );
+    }
     const playerId = input.playerId.toLowerCase();
     const actionId = input.actionId.toLowerCase();
     if (
@@ -241,7 +265,7 @@ export class CompetitionsService {
     const { action, updated, revision } = await this.dao.recordPoint({
       competitionId: id,
       gameId,
-      organizerId,
+      creatorId: callerId,
       playerId,
       actionId,
     });

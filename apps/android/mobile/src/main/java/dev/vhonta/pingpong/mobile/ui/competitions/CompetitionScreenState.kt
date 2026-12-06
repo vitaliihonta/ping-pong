@@ -264,7 +264,7 @@ internal class CompetitionScreenState(
         val added = try {
             session.authenticated { repository.addCompetitionGame(it, current.summary.id, setup) }
         } catch (error: ApiFailure) {
-            if (error.status == 409) {
+            if (error.status == 409 || error.code == "INVALID_GAME_PLAYERS") {
                 requestCompetitionRefresh()
             }
             throw error
@@ -320,7 +320,7 @@ internal class CompetitionScreenState(
         } catch (error: ApiFailure) {
             if (error.status in 400..499) {
                 unconfirmedPoints = unconfirmedPoints - gameId
-                if (error.status == 409) requestCompetitionRefresh()
+                if (error.status == 409 || error.code == "NOT_GAME_ORGANIZER") requestCompetitionRefresh()
             }
             throw error
         } finally {
@@ -335,7 +335,7 @@ internal class CompetitionScreenState(
         val created = try {
             session.authenticated { repository.rematch(it, current.summary.id, source.id) }
         } catch (error: ApiFailure) {
-            if (error.status == 409) requestCompetitionRefresh()
+            if (error.status == 409 || error.code == "NOT_GAME_ORGANIZER") requestCompetitionRefresh()
             throw error
         }
         refreshAfterWrite(current.summary.id, created)

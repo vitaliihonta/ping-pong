@@ -26,12 +26,15 @@ function AddGameForm({
   playerId: string;
 }) {
   const navigate = useNavigate();
-  const [selectedFirstId, setFirstPlayer] = useState("");
   const [selectedSecondId, setSecondPlayer] = useState("");
-  const [first, second] = competition.roster;
-  const fixedPair = competition.roster.length === 2 && first && second;
-  const firstPlayerId = fixedPair ? first.id : selectedFirstId;
-  const secondPlayerId = fixedPair ? second.id : selectedSecondId;
+  const firstPlayer = competition.roster.find(({ id }) => id === playerId);
+  const secondPlayer = competition.roster.find(
+    ({ id }) => id === selectedSecondId,
+  );
+  const [other] = competition.roster.filter(({ id }) => id !== playerId);
+  const fixedPair = competition.roster.length === 2 && firstPlayer && other;
+  const firstPlayerId = firstPlayer?.id ?? "";
+  const secondPlayerId = fixedPair ? other.id : (secondPlayer?.id ?? "");
   const [target, setTarget] = useState<11 | 21>(11);
   const client = useQueryClient();
   const refresh = (saved: Competition | CompetitionGame) =>
@@ -68,48 +71,28 @@ function AddGameForm({
       <fieldset className="grid gap-3 sm:grid-cols-3" disabled={add.isPending}>
         {fixedPair ? (
           <p className="self-end wrap-anywhere sm:col-span-2">
-            {competition.roster
-              .map((player) => player.displayName)
-              .join(" vs ")}
+            {firstPlayer.displayName} vs {other.displayName}
           </p>
         ) : (
           <>
+            <p className="self-end wrap-anywhere">
+              {firstPlayer?.displayName ?? "Your profile is not on this roster"}
+            </p>
             <label className="field">
-              First player
-              <select
-                required
-                value={firstPlayerId}
-                onChange={(event) => setFirstPlayer(event.target.value)}
-              >
-                <option value="">Choose a player</option>
-                {competition.roster.map((player) => (
-                  <option
-                    key={player.id}
-                    value={player.id}
-                    disabled={player.id === secondPlayerId}
-                  >
-                    {player.displayName}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              Second player
+              Opponent
               <select
                 required
                 value={secondPlayerId}
                 onChange={(event) => setSecondPlayer(event.target.value)}
               >
                 <option value="">Choose a player</option>
-                {competition.roster.map((player) => (
-                  <option
-                    key={player.id}
-                    value={player.id}
-                    disabled={player.id === firstPlayerId}
-                  >
-                    {player.displayName}
-                  </option>
-                ))}
+                {competition.roster
+                  .filter(({ id }) => id !== playerId)
+                  .map((player) => (
+                    <option key={player.id} value={player.id}>
+                      {player.displayName}
+                    </option>
+                  ))}
               </select>
             </label>
           </>
@@ -242,13 +225,14 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
                 playerId={playerId}
               />
             )}
-          {competition.status === "open" && (
-            <AddGameForm
-              key={competition.id}
-              competition={competition}
-              playerId={playerId}
-            />
-          )}
+          {competition.status === "open" &&
+            competition.roster.some(({ id }) => id === playerId) && (
+              <AddGameForm
+                key={competition.id}
+                competition={competition}
+                playerId={playerId}
+              />
+            )}
           <section aria-label="Roster" className="panel space-y-2">
             <h2 className="text-lg font-semibold">Roster</h2>
             <ul className="grid gap-1 sm:grid-cols-2">

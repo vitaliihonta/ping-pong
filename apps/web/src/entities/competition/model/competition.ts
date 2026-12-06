@@ -2,6 +2,7 @@ import type { Player } from "@/entities/player";
 
 export type CompetitionGame = {
   id: string;
+  creatorId: string;
   competitionId: string;
   target: 11 | 21;
   createdAt: string;

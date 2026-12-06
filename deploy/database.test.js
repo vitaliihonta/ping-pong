@@ -982,7 +982,7 @@ async function checkCompetitionApi(
     competitions: [],
   });
 
-  const competition = await createCompetition([alexId, samId], 201);
+  const competition = await createCompetition([alexId, samId, patId], 201);
   const competitionPath = `competitions/${competition.id}`;
   assert.equal(competition.status, "open");
   assert.equal(competition.revision, undefined);
@@ -991,6 +991,7 @@ async function checkCompetitionApi(
   assert.equal(competition.type, "free-form");
   assert.deepEqual(competition.roster, [
     { id: alexId, displayName: "Alex", avatarUrl: null },
+    { id: patId, displayName: "Pat", avatarUrl: null },
     { id: samId, displayName: "Sam", avatarUrl: null },
   ]);
   assert.deepEqual(competition.organizer, competition.roster[0]);
@@ -1007,7 +1008,7 @@ async function checkCompetitionApi(
   const createGame = (target, status = 201, secondPlayerId = samId) =>
     request(`${competitionPath}/games`, {
       email: pat,
-      data: { firstPlayerId: alexId, secondPlayerId, target },
+      data: { firstPlayerId: patId, secondPlayerId, target },
       status,
     });
   await createGame(12, 400);
@@ -1021,7 +1022,15 @@ async function checkCompetitionApi(
   });
   assert.deepEqual(await invitations(alex), { invitations: [] });
   await createGame(11, 400, patId);
-  await createGame(11, 400, alexId);
+  await request(`${competitionPath}/games`, {
+    email: pat,
+    data: { firstPlayerId: alexId, secondPlayerId: samId, target: 11 },
+    status: 400,
+    code: "INVALID_GAME_PLAYERS",
+  });
+  assert.equal((await request(competitionPath, { email: alex })).revision, 0);
+  assert.deepEqual(await invitations(pat), { invitations: [] });
+  await createGame(11, 400, unknown);
 
   const game11 = await createGame(11);
   const game21 = await createGame(21);
@@ -1029,34 +1038,20 @@ async function checkCompetitionApi(
     (await request(competitionPath, { email: alex })).revision;
   assert.equal(await savedRevision(), 2);
   assert.equal(game11.creatorId, patId);
-  const alexInvitations = (await invitations(alex)).invitations;
-  const alexInvitation = alexInvitations.find(
-    ({ gameId }) => gameId === game11.id,
-  );
-  const samInvitation = (await invitations(sam)).invitations.find(
-    ({ gameId }) => gameId === game11.id,
-  );
-  assert.deepEqual(alexInvitation, {
-    id: alexInvitation.id,
-    competitionId: competition.id,
-    competitionName: competition.name,
-    gameId: game11.id,
-  });
-  assert.ok(samInvitation);
-  assert.notEqual(samInvitation.id, alexInvitation.id);
+  assert.deepEqual(await invitations(alex), { invitations: [] });
   assert.deepEqual(await invitations(pat), { invitations: [] });
-  await acknowledge(alexInvitation.id, sam, 404);
-  assert.deepEqual((await invitations(alex)).invitations, alexInvitations);
-  await acknowledge(alexInvitation.id, alex);
-  await acknowledge(alexInvitation.id, alex);
+  const samInvitations = (await invitations(sam)).invitations;
+  const invitation = samInvitations.find(({ gameId }) => gameId === game11.id);
+  assert.ok(invitation);
+  assert.equal(invitation.competitionId, competition.id);
+  assert.equal(invitation.competitionName, competition.name);
+  await acknowledge(invitation.id, alex, 404);
+  assert.deepEqual((await invitations(sam)).invitations, samInvitations);
+  await acknowledge(invitation.id, sam);
+  await acknowledge(invitation.id, sam);
   assert.ok(
-    !(await invitations(alex)).invitations.some(
-      ({ id }) => id === alexInvitation.id,
-    ),
-  );
-  assert.ok(
-    (await invitations(sam)).invitations.some(
-      ({ id }) => id === samInvitation.id,
+    !(await invitations(sam)).invitations.some(
+      ({ id }) => id === invitation.id,
     ),
   );
   assert.equal(game11.status, "in_progress");
@@ -1069,7 +1064,7 @@ async function checkCompetitionApi(
   const point = (
     game,
     playerId,
-    { actionId = randomUUID(), email = alex, status, code } = {},
+    { actionId = randomUUID(), email = pat, status, code } = {},
   ) =>
     request(`${competitionPath}/games/${game.id}/points`, {
       email,
@@ -1078,19 +1073,24 @@ async function checkCompetitionApi(
       code,
     });
   await point(game11, samId, {
-    email: pat,
+    email: alex,
     status: 403,
-    code: "NOT_COMPETITION_ORGANIZER",
+    code: "NOT_GAME_ORGANIZER",
   });
-  await point(game11, patId, { status: 400, code: "INVALID_SCORING_PLAYER" });
+  await point(game11, alexId, { status: 400, code: "INVALID_SCORING_PLAYER" });
   await point({ id: unknown }, samId, {
     status: 404,
     code: "COMPETITION_GAME_NOT_FOUND",
   });
+  await point(game11, samId, {
+    email: sam,
+    status: 403,
+    code: "NOT_GAME_ORGANIZER",
+  });
   const actionId = randomUUID();
   const duplicate = await Promise.all([
-    point(game11, alexId, { actionId }),
-    point(game11, alexId, { actionId }),
+    point(game11, patId, { actionId }),
+    point(game11, patId, { actionId }),
   ]);
   for (const result of duplicate) {
     assert.deepEqual(
@@ -1099,6 +1099,7 @@ async function checkCompetitionApi(
     );
   }
   await point(game11, samId, {
+    email: pat,
     actionId,
     status: 409,
     code: "POINT_ACTION_CONFLICT",
@@ -1108,29 +1109,29 @@ async function checkCompetitionApi(
 
   async function finishAtDeuce(game, firstPlayerPoints) {
     for (let score = firstPlayerPoints; score < game.target - 1; score++) {
-      await point(game, alexId);
+      await point(game, patId);
     }
     let result;
     for (let score = 0; score < game.target - 1; score++) {
       result = await point(game, samId);
     }
     assert.equal(result.tied, true);
-    result = await point(game, alexId);
+    result = await point(game, patId);
     assert.equal(result.tied, false);
     assert.equal(result.status, "in_progress");
     assert.equal(result.winnerId, null);
 
     const winningActionId = randomUUID();
-    result = await point(game, alexId, { actionId: winningActionId });
+    result = await point(game, patId, { actionId: winningActionId });
     assert.equal(result.status, "finished");
-    assert.equal(result.winnerId, alexId);
+    assert.equal(result.winnerId, patId);
     assert.deepEqual(
       result.players.map(({ score }) => score),
       [game.target + 1, game.target - 1],
     );
     const finishedRevision = await savedRevision();
     assert.deepEqual(
-      await point(game, alexId, { actionId: winningActionId }),
+      await point(game, patId, { actionId: winningActionId }),
       result,
     );
     await point(game, samId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });
@@ -1141,7 +1142,7 @@ async function checkCompetitionApi(
   const finished11 = await finishAtDeuce(game11, 1);
   const rematch = (game, options = {}) =>
     request(`${options.path ?? competitionPath}/games/${game.id}/rematch`, {
-      email: alex,
+      email: pat,
       data: {},
       status: 201,
       ...options,
@@ -1150,9 +1151,9 @@ async function checkCompetitionApi(
   await rematch(finished11, { email: undefined, status: 401 });
   const beforeDeniedRematch = await request(competitionPath, { email: alex });
   await rematch(finished11, {
-    email: pat,
+    email: alex,
     status: 403,
-    code: "NOT_COMPETITION_ORGANIZER",
+    code: "NOT_GAME_ORGANIZER",
   });
   assert.deepEqual(
     await request(competitionPath, { email: alex }),
@@ -1166,6 +1167,7 @@ async function checkCompetitionApi(
   });
   const finished21 = await finishAtDeuce(game21, 0);
   const replay = await rematch(finished21, {
+    email: pat,
     data: { firstPlayerId: patId, target: 11 },
   });
   assert.notEqual(replay.id, finished21.id);
@@ -1182,7 +1184,7 @@ async function checkCompetitionApi(
     rematchSnapshot.games.find(({ id }) => id === replay.id),
     replay,
   );
-  assert.equal(replay.creatorId, alexId);
+  assert.equal(replay.creatorId, patId);
   assert.equal(replay.target, 21);
   assert.equal(replay.status, "in_progress");
   assert.equal(replay.winnerId, null);
@@ -1204,7 +1206,7 @@ async function checkCompetitionApi(
     await request(abandonPath, { email: alex, data: {} }),
     abandonedSingle,
   );
-  await point(single, alexId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });
+  await point(single, patId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });
   assert.ok(Number.isFinite(Date.parse(finished11.endedAt)));
   const racing = await createGame(11);
 
@@ -1215,7 +1217,7 @@ async function checkCompetitionApi(
   // Observe the response directly so either valid serialization can be tested.
   const [ended, race] = await Promise.all([
     end(),
-    point(racing, alexId, { actionId: raceAction, status: [200, 409] }),
+    point(racing, patId, { actionId: raceAction, status: [200, 409] }),
   ]);
   assert.equal(ended.status, "ended");
   assert.ok(Number.isFinite(Date.parse(ended.endedAt)));
