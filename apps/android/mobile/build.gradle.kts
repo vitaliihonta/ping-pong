@@ -13,7 +13,7 @@ android {
 
     defaultConfig {
         val apiOrigin = providers.gradleProperty("pingPongApiOrigin")
-            .orElse("https://ping-pong.vhonta.workers.dev").get()
+            .orElse("https://ping-pong.vhonta.dev").get()
         val origin = URI(apiOrigin)
         require(origin.scheme == "https" && origin.host != null && origin.rawUserInfo == null &&
             origin.rawPath.isEmpty() && origin.rawQuery == null && origin.rawFragment == null) {

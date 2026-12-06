@@ -2,8 +2,9 @@
   "name": "ping-pong",
   "main": "deploy/worker.js",
   "compatibility_date": "2026-12-03",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
+  "routes": [{ "pattern": "ping-pong.vhonta.dev", "custom_domain": true }],
   "containers": [
     {
       "class_name": "PingPong",
