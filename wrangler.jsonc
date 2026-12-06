@@ -4,7 +4,14 @@
   "compatibility_date": "2026-12-03",
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "ping-pong.vhonta.dev", "custom_domain": true }],
+  "routes": [
+    {
+      "pattern": "ping-pong.vhonta.dev",
+      "custom_domain": true,
+      "previews_enabled": true,
+      "enabled": true
+    }
+  ],
   "containers": [
     {
       "class_name": "PingPong",
