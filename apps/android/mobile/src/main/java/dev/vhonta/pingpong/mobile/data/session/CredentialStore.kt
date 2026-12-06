@@ -13,12 +13,19 @@ import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
 
-internal data class Credential(val token: String, val expiresAt: Long?) {
+internal data class Credential(
+    val token: String,
+    val expiresAt: Long?,
+    val refresh: String? = null,
+    val operationId: String? = null,
+    val registration: Boolean = false,
+    val signedOut: Boolean = false,
+) {
     fun isExpired(): Boolean = expiresAt?.let { it <= System.currentTimeMillis() } ?: false
 }
 
-internal class CredentialStore(context: Context) {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "access-credential"))
+internal class CredentialStore(context: Context, filename: String = "access-credential") {
+    private val file = AtomicFile(File(context.noBackupFilesDir, filename))
     private val alias = "ping-pong-access"
 
     fun load(): Credential? {
@@ -30,6 +37,10 @@ internal class CredentialStore(context: Context) {
             Credential(
                 payload.getString("token"),
                 if (payload.isNull("expiresAt")) null else payload.getLong("expiresAt"),
+                if (payload.isNull("refresh")) null else payload.getString("refresh"),
+                if (payload.isNull("operationId")) null else payload.getString("operationId"),
+                payload.optBoolean("registration"),
+                payload.optBoolean("signedOut"),
             )
         } catch (_: Exception) {
             clear()
@@ -39,6 +50,8 @@ internal class CredentialStore(context: Context) {
 
     fun save(credential: Credential) {
         val payload = JSONObject().put("token", credential.token).put("expiresAt", credential.expiresAt)
+            .put("refresh", credential.refresh).put("operationId", credential.operationId)
+            .put("registration", credential.registration).put("signedOut", credential.signedOut)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val saved = JSONObject()

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { sql } from "kysely";
@@ -311,6 +311,87 @@ async function checkMigrationAndOperations(database) {
     .run();
 }
 
+test("D1 session storage preserves profiles and rotates and revokes sessions independently", async (t) => {
+  const database = await openLocalDatabase(t);
+  await migrate(database);
+  const playerId = randomUUID();
+  await database
+    .prepare(
+      "INSERT INTO players (id, email, display_name, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(playerId, "session@example.com", "Session Player", "2026-12-04")
+    .run();
+  const profiles = await database.prepare("SELECT * FROM players").all();
+  await migrate(database, "0008_application_sessions.sql");
+  assert.deepEqual(
+    (await database.prepare("SELECT * FROM players").all()).results,
+    profiles.results,
+  );
+
+  const { Database } = await import(
+    "../apps/backend/dist/infrastructure/database/database.js"
+  );
+  const { SessionsDao } = await import(
+    "../apps/backend/dist/sessions/persistence/sessions.dao.js"
+  );
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    assert.equal(url, `http://${d1Hostname}/query`);
+    return fetchD1(new Request(url, options), database);
+  });
+  const dao = new SessionsDao(new Database());
+  const issuedAt = 1_800_000_000;
+  const expiresAt = issuedAt + 7 * 24 * 60 * 60;
+  const laptop = { id: randomUUID(), playerId, issuedAt, expiresAt };
+  const phone = { ...laptop, id: randomUUID() };
+  await dao.create({ ...laptop, refreshDigest: "laptop-digest" });
+  await dao.create({ ...phone, refreshDigest: "phone-digest" });
+  assert.deepEqual(await dao.findActive(laptop.id, expiresAt - 1), laptop);
+  assert.equal(await dao.findActive(laptop.id, expiresAt), undefined);
+  assert.equal(
+    await dao.rotate(laptop.id, "laptop-digest", "late", expiresAt),
+    undefined,
+  );
+  assert.equal(
+    await dao.rotate(laptop.id, "laptop-digest", "laptop-digest", issuedAt + 1),
+    undefined,
+  );
+
+  const rotated = await Promise.all([
+    dao.rotate(laptop.id, "laptop-digest", "next-a", issuedAt + 1),
+    dao.rotate(laptop.id, "laptop-digest", "next-b", issuedAt + 1),
+  ]);
+  assert.deepEqual(rotated.filter(Boolean), [laptop]);
+  const winner = rotated[0] ? "next-a" : "next-b";
+  assert.equal(
+    await dao.rotate(laptop.id, winner, "laptop-digest", issuedAt + 2),
+    undefined,
+  );
+  assert.deepEqual(
+    (
+      await database
+        .prepare(
+          "SELECT refresh_digest FROM application_session_consumed_tokens WHERE session_id = ?",
+        )
+        .bind(laptop.id)
+        .all()
+    ).results,
+    [{ refresh_digest: "laptop-digest" }],
+  );
+
+  await dao.revoke(laptop.id, issuedAt + 3);
+  await dao.revoke(laptop.id, issuedAt + 4);
+  assert.equal(await dao.findActive(laptop.id, issuedAt + 4), undefined);
+  assert.equal(
+    await dao.rotate(laptop.id, winner, "after-revocation", issuedAt + 4),
+    undefined,
+  );
+  assert.deepEqual(await dao.findActive(phone.id, issuedAt + 4), phone);
+  assert.deepEqual(
+    await dao.rotate(phone.id, "phone-digest", "phone-next", issuedAt + 4),
+    phone,
+  );
+});
+
 test("NestJS player and competition API persists and authorizes requests through D1", async (t) => {
   const local = localBindings(t);
   const database = await local.getD1Database("DB");
@@ -328,9 +409,16 @@ test("NestJS player and competition API persists and authorizes requests through
   await migrate(database, "0006_competition_revision.sql");
   await migrate(database, "0007_competition_game_invitations.sql");
 
+  await migrate(database, "0008_application_sessions.sql");
+  await migrate(database, "0009_application_registration_grants.sql");
+  await migrate(database, "0010_application_session_recovery.sql");
+
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("../apps/backend/dist/app.module.js");
   const { apiValidation } = await import("../apps/backend/dist/api-errors.js");
+  const { SessionBootstrapService } = await import(
+    "../apps/backend/dist/sessions/session-bootstrap.service.js"
+  );
   const app = await NestFactory.create(AppModule, {
     logger: false,
     abortOnError: false,
@@ -536,6 +624,197 @@ test("NestJS player and competition API persists and authorizes requests through
   await request("me/avatar/remove", { email: alex, data: {}, status: 201 });
   assert.equal((await readPhoto(secondUrl, sam)).status, 404);
   assert.equal((await bucket.list()).objects.length, 0);
+
+  const bootstrap = app.get(SessionBootstrapService);
+  const countSessions = () =>
+    database
+      .prepare("SELECT count(*) AS total FROM application_sessions")
+      .first("total");
+  await assert.rejects(bootstrap.bootstrap(undefined), { status: 401 });
+  assert.equal(await countSessions(), 0);
+
+  const existing = await bootstrap.bootstrap("  ALEX@EXAMPLE.COM  ");
+  assert.equal(existing.kind, "session");
+  assert.equal(existing.player.id, alexId);
+  assert.equal(existing.player.displayName, "Alex");
+  assert.equal(await countSessions(), 1);
+  const savedDigest = await database
+    .prepare("SELECT refresh_digest FROM application_sessions WHERE id = ?")
+    .bind(existing.session)
+    .first("refresh_digest");
+  assert.match(savedDigest, /^[a-f0-9]{64}$/);
+  assert.notEqual(savedDigest, existing.refreshToken);
+
+  const pendingEmail = "pending@example.com";
+  const pending = await bootstrap.bootstrap(pendingEmail);
+  assert.equal(pending.kind, "registration");
+  assert.equal(await countSessions(), 1);
+  assert.deepEqual(
+    await bootstrap.registrationProfile(pending.registrationToken),
+    {
+      player: null,
+      email: pendingEmail,
+    },
+  );
+  await request("competitions", {
+    email: pendingEmail,
+    status: 403,
+    code: "REGISTRATION_REQUIRED",
+  });
+  const scopedRequest = await fetchHttp(`${appUrl}/api/competitions`, {
+    headers: { Authorization: `Bearer ${pending.registrationToken}` },
+  });
+  assert.equal(scopedRequest.status, 401);
+  await assert.rejects(bootstrap.register(pending.registrationToken, "  "), {
+    status: 400,
+  });
+  const attempts = await Promise.allSettled([
+    bootstrap.register(pending.registrationToken, " New Player "),
+    bootstrap.register(pending.registrationToken, " New Player "),
+  ]);
+  const [registered] = attempts.filter(({ status }) => status === "fulfilled");
+  assert.equal(
+    attempts.filter(({ status }) => status === "fulfilled").length,
+    1,
+  );
+  assert.equal(registered.value.player.email, pendingEmail);
+  assert.equal(registered.value.player.displayName, "New Player");
+  assert.equal(await countSessions(), 2);
+  await assert.rejects(
+    bootstrap.registrationProfile(pending.registrationToken),
+    { status: 401 },
+  );
+  assert.equal(
+    (await bootstrap.bootstrap(pendingEmail)).player.id,
+    registered.value.player.id,
+  );
+
+  const expired = await bootstrap.bootstrap("expired@example.com");
+  await database
+    .prepare("UPDATE application_registration_grants SET expires_at = 0")
+    .run();
+  await assert.rejects(
+    bootstrap.register(expired.registrationToken, "Expired Player"),
+    { status: 401 },
+  );
+  assert.equal(await countSessions(), 3);
+
+  const { issueAccessToken, verifyAccessToken } = await import(
+    "../apps/backend/dist/sessions/access-token.js"
+  );
+  const { ApplicationSessionsService } = await import(
+    "../apps/backend/dist/sessions/application-sessions.service.js"
+  );
+  const signingKey = randomBytes(32);
+  for (const [name, value] of Object.entries({
+    APPLICATION_SESSION_KEY_ID: "test",
+    APPLICATION_SESSION_KEYS: JSON.stringify({
+      test: signingKey.toString("base64url"),
+    }),
+    APPLICATION_SESSION_RECOVERY_KEY: randomBytes(32).toString("base64url"),
+  })) {
+    const previous = process.env[name];
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+    process.env[name] = value;
+  }
+  const sessions = app.get(ApplicationSessionsService);
+  const now = Math.floor(Date.now() / 1000);
+  const record = {
+    id: existing.session,
+    playerId: alexId,
+    expiresAt: existing.expiresAt,
+  };
+  const access = issueAccessToken(record, now);
+  assert.equal(access.expiresAt, now + 3600);
+  assert.equal((await sessions.authorize(access.token, now)).email, alex);
+  const [header, payload, signature] = access.token.split(".");
+  const wrongSignature = `${header}.${payload}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`;
+  assert.throws(() => verifyAccessToken(wrongSignature, now), { status: 401 });
+  const wrongAudience = Buffer.from(
+    JSON.stringify({
+      ...JSON.parse(Buffer.from(payload, "base64url").toString("utf8")),
+      aud: "another-service",
+    }),
+  ).toString("base64url");
+  const message = `${header}.${wrongAudience}`;
+  const invalidClaim = `${message}.${createHmac("sha256", signingKey).update(message).digest("base64url")}`;
+  assert.throws(() => verifyAccessToken(invalidClaim, now), { status: 401 });
+  assert.throws(() => verifyAccessToken(access.token, now + 3600), {
+    status: 401,
+  });
+  const finalAccess = issueAccessToken(record, existing.expiresAt - 1);
+  assert.equal(finalAccess.expiresAt, existing.expiresAt);
+  await assert.rejects(
+    sessions.authorize(finalAccess.token, existing.expiresAt),
+    { status: 401 },
+  );
+
+  const protectedProfile = async (token) =>
+    fetchHttp(`${appUrl}/api/me`, {
+      headers: {
+        "X-Ping-Pong-Require-App-Session": "1",
+        "X-Ping-Pong-Verified-Email": sam,
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  assert.equal((await protectedProfile(pending.registrationToken)).status, 401);
+  const profileResponse = await protectedProfile(access.token);
+  assert.equal(profileResponse.status, 200);
+  assert.equal((await profileResponse.json()).player.id, alexId);
+  const other = await bootstrap.bootstrap(alex);
+  const otherAccess = issueAccessToken({ ...record, id: other.session }, now);
+  await sessions.signOut(access.token, now);
+  assert.equal((await protectedProfile(access.token)).status, 401);
+  assert.equal((await protectedProfile(otherAccess.token)).status, 200);
+
+  const { RefreshSessionsService } = await import(
+    "../apps/backend/dist/sessions/refresh-sessions.service.js"
+  );
+  const refresh = app.get(RefreshSessionsService);
+  const original = `${other.session}.${other.refreshToken}`;
+  const operation = randomUUID();
+  const [first, repeated] = await Promise.all([
+    refresh.renew(original, operation, now + 1),
+    refresh.renew(original, operation, now + 1),
+  ]);
+  assert.deepEqual(first, repeated);
+  assert.notEqual(first.refresh, original);
+  assert.equal(first.expiresAt, other.expiresAt);
+  assert.equal(
+    (await refresh.renew(first.refresh, operation, now + 2)).refresh,
+    first.refresh,
+  );
+  assert.equal(
+    (await refresh.renew(original, operation, now + 2)).refresh,
+    first.refresh,
+  );
+  await assert.rejects(refresh.renew(original, operation, now + 121), {
+    status: 401,
+  });
+  await assert.rejects(refresh.renew(original, randomUUID(), now + 122), {
+    status: 401,
+  });
+  await assert.rejects(refresh.renew(first.refresh, randomUUID(), now + 123), {
+    status: 401,
+  });
+
+  const racing = await bootstrap.bootstrap(alex);
+  const raceToken = `${racing.session}.${racing.refreshToken}`;
+  const [renewOutcome, logoutOutcome] = await Promise.allSettled([
+    refresh.renew(raceToken, randomUUID(), now + 1),
+    refresh.signOut(raceToken, now + 1),
+  ]);
+  assert.equal(logoutOutcome.status, "fulfilled");
+  const remaining =
+    renewOutcome.status === "fulfilled"
+      ? renewOutcome.value.refresh
+      : raceToken;
+  await assert.rejects(refresh.renew(remaining, randomUUID(), now + 2), {
+    status: 401,
+  });
 });
 
 test("the private D1 batch validates requests and rolls back a failed batch", async (t) => {

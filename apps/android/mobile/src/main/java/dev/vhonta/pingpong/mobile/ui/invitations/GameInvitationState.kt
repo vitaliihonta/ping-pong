@@ -91,7 +91,7 @@ internal class GameInvitationState(
 
     fun pendingForWatch(): String? {
         val signedIn = session.account?.player?.id != null && session.account?.player?.id == ownerId &&
-            session.credential?.isExpired() == false
+            session.credential?.let { !it.isExpired() || it.refresh != null } == true
         return current?.id?.takeIf { signedIn }
     }
 

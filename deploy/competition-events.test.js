@@ -66,6 +66,7 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
   const filenames = [
     "worker.js",
     "private-site.js",
+    "application-session-routes.js",
     "competition-events.js",
     "d1-gateway.js",
     "avatar-gateway.js",

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URI
 
 plugins {
     alias(libs.plugins.android.application)
@@ -11,6 +12,15 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        val sessionOrigin = providers.gradleProperty("pingPongApplicationSessionOrigin").orElse("").get()
+        if (sessionOrigin.isNotEmpty()) {
+            val origin = URI(sessionOrigin)
+            require(origin.scheme == "https" && origin.host != null && origin.rawUserInfo == null &&
+                origin.rawPath.isEmpty() && origin.rawQuery == null && origin.rawFragment == null) {
+                "pingPongApplicationSessionOrigin must be an HTTPS origin without a trailing slash."
+            }
+        }
+        buildConfigField("String", "APPLICATION_SESSION_ORIGIN", "\"$sessionOrigin\"")
         applicationId = "dev.vhonta.pingpong"
         minSdk = 26
         targetSdk = 36
@@ -20,6 +30,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
