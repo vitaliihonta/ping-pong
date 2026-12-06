@@ -2,7 +2,7 @@
 
 ## 1. D1 and persistence
 
-- [ ] 1.1 Implement the versioned cutover migration and schema in design.md. Test on populated isolated D1 with a rematch, invitations and point actions. Verify the competition tables are empty, player and friendship rows match exactly, foreign keys pass and re-running the migration runner preserves newly created games.
+- [x] 1.1 Implement the versioned cutover migration and schema in design.md. Test on populated isolated D1 with a rematch, invitations and point actions. Verify the competition tables are empty, player and friendship rows match exactly, foreign keys pass and re-running the migration runner preserves newly created games.
 - [ ] 1.2 Record creation, awards, derived finishes, explicit and competition-driven abandonment and rematch links atomically with projections. Compare full replay to saved snapshots for concurrent writes in isolated D1.
 
 ## 2. NestJS corrections

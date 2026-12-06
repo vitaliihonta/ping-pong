@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { sql } from "kysely";
 import { Miniflare } from "miniflare";
@@ -273,6 +273,122 @@ async function migrate(database, file = "0001_players_and_games.sql") {
   );
 }
 
+async function migrateSchema(database, through) {
+  const files = (await readdir(new URL("./migrations/", import.meta.url)))
+    .filter((file) => file.endsWith(".sql"))
+    .sort();
+  const count = through ? files.indexOf(through) + 1 : files.length;
+  assert.ok(count > 0);
+  for (const file of files.slice(0, count)) await migrate(database, file);
+}
+
+test("the game history cutover clears competitions and preserves players and friendships", async (t) => {
+  const database = await openLocalDatabase(t);
+  await migrateSchema(database, "0010_application_session_recovery.sql");
+  const organizer = "00000000-0000-4000-8000-000000000001";
+  const opponent = "00000000-0000-4000-8000-000000000002";
+  const time = "2026-12-06T15:00:00Z";
+  const insertCompetition = (id) =>
+    database
+      .prepare(
+        "INSERT INTO competitions (id, organizer_id, name, created_at) VALUES (?, ?, 'League', ?)",
+      )
+      .bind(id, organizer, time);
+  const insertRoster = (id) =>
+    database
+      .prepare("INSERT INTO competition_roster VALUES (?, ?), (?, ?)")
+      .bind(id, organizer, id, opponent);
+  const insertGame = (id, competitionId) =>
+    database
+      .prepare(
+        "INSERT INTO competition_games (id, competition_id, creator_id, first_player_id, second_player_id, target, created_at) VALUES (?, ?, ?, ?, ?, 11, ?)",
+      )
+      .bind(id, competitionId, organizer, organizer, opponent, time);
+  await database.batch([
+    database
+      .prepare(
+        "INSERT INTO players (id, email, display_name, created_at, avatar_key) VALUES (?, 'organizer@example.com', 'Organizer', ?, 'photo'), (?, 'opponent@example.com', 'Opponent', ?, NULL)",
+      )
+      .bind(organizer, time, opponent, time),
+    database
+      .prepare("INSERT INTO player_friendships VALUES (?, ?, ?, ?)")
+      .bind(organizer, opponent, opponent, time),
+    insertCompetition("old-competition"),
+    insertRoster("old-competition"),
+    insertGame("old-game", "old-competition"),
+    database
+      .prepare(
+        "UPDATE competition_games SET first_score = 11, winner_id = ?, status = 'finished', ended_at = ? WHERE id = 'old-game'",
+      )
+      .bind(organizer, time),
+    database
+      .prepare(
+        "INSERT INTO competition_point_actions VALUES ('old-game', 'point', ?)",
+      )
+      .bind(organizer),
+    database
+      .prepare(
+        "INSERT INTO competition_games (id, competition_id, creator_id, first_player_id, second_player_id, target, created_at, rematch_of_id, created_revision) SELECT 'old-rematch', competition_id, creator_id, first_player_id, second_player_id, target, ?, id, 3 FROM competition_games WHERE id = 'old-game'",
+      )
+      .bind(time),
+    database
+      .prepare(
+        "INSERT INTO game_invitations VALUES ('invite', 'old-game', ?, ?, NULL)",
+      )
+      .bind(opponent, time),
+  ]);
+
+  const retainedRows = async () => {
+    const results = await database.batch([
+      database.prepare("SELECT * FROM players ORDER BY id"),
+      database.prepare(
+        "SELECT * FROM player_friendships ORDER BY first_player_id, second_player_id",
+      ),
+    ]);
+    return results.map(({ results }) => results);
+  };
+  const before = await retainedRows();
+  await migrate(database, "0011_game_event_history.sql");
+
+  const cleared = await database.batch([
+    database.prepare("SELECT * FROM competitions"),
+    database.prepare("SELECT * FROM competition_roster"),
+    database.prepare("SELECT * FROM competition_games"),
+    database.prepare("SELECT * FROM competition_point_actions"),
+    database.prepare("SELECT * FROM game_invitations"),
+    database.prepare("SELECT * FROM game_commands"),
+    database.prepare("SELECT * FROM game_events"),
+    database.prepare("PRAGMA foreign_key_check"),
+  ]);
+  for (const { results } of cleared) assert.deepEqual(results, []);
+  assert.deepEqual(await retainedRows(), before);
+
+  await database.batch([
+    insertCompetition("new-competition"),
+    insertRoster("new-competition"),
+    insertGame("new-game", "new-competition"),
+    database
+      .prepare(
+        "INSERT INTO game_commands (game_id, command_id, kind, actor_id, request_json) VALUES ('new-game', 'create', 'create', ?, '{}')",
+      )
+      .bind(organizer),
+    database
+      .prepare(
+        "INSERT INTO game_events (game_id, sequence, event_id, command_id, occurred_at, kind, payload_json) VALUES ('new-game', 1, 'created', 'create', ?, 'created', '{}')",
+      )
+      .bind(time),
+  ]);
+  await assert.rejects(
+    database
+      .prepare(
+        "INSERT INTO game_events VALUES ('new-game', 2, 'point', 'missing', ?, 'point_awarded', '{}')",
+      )
+      .bind(time)
+      .run(),
+    /FOREIGN KEY/,
+  );
+});
+
 async function checkMigrationAndOperations(database) {
   const creator = "3d13eb5e-2d38-4e51-86cd-47d1e4777a13";
   const opponent = "b685eafd-4fc7-445a-9231-eb70581f695d";
@@ -396,22 +512,7 @@ test("NestJS player and competition API persists and authorizes requests through
   const local = localBindings(t);
   const database = await local.getD1Database("DB");
   const bucket = await local.getR2Bucket("AVATARS");
-  await migrate(database);
-
-  await migrate(database, "0002_competitions.sql");
-
-  await migrate(database, "0003_require_competition_for_games.sql");
-
-  await migrate(database, "0004_game_timing_and_avatars.sql");
-
-  await migrate(database, "0005_player_friendships.sql");
-
-  await migrate(database, "0006_competition_revision.sql");
-  await migrate(database, "0007_competition_game_invitations.sql");
-
-  await migrate(database, "0008_application_sessions.sql");
-  await migrate(database, "0009_application_registration_grants.sql");
-  await migrate(database, "0010_application_session_recovery.sql");
+  await migrateSchema(database);
 
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("../apps/backend/dist/app.module.js");
