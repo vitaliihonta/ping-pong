@@ -10,7 +10,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 internal class ManagedOAuth(private val redirectUri: String) {
-    private val resource = "$apiOrigin/api/session/access"
+    private val resourcePath = "/api/session/access"
+    private val resource = "$apiOrigin$resourcePath"
     private val random = SecureRandom()
 
     data class Pending(
@@ -21,7 +22,15 @@ internal class ManagedOAuth(private val redirectUri: String) {
     )
 
     fun start(): Pair<Uri, Pending> {
-        val metadata = requestJson("$apiOrigin/.well-known/oauth-authorization-server")
+        val protectedResource = requestJson(
+            "$apiOrigin/.well-known/cloudflare-access-protected-resource$resourcePath",
+        )
+        check(protectedResource.getString("resource") == resource && protectedResource.getBoolean("protected")) {
+            "Cloudflare Access is not protecting the Android sign-in route."
+        }
+        val issuer = protectedResource.getJSONArray("authorization_servers").getString(0)
+        val metadata = requestJson("$issuer/.well-known/oauth-authorization-server")
+        check(metadata.getString("issuer") == issuer) { "Unexpected Cloudflare OAuth issuer." }
         val registration = JSONObject()
             .put("client_name", "Ping Pong Android")
             .put("redirect_uris", JSONArray().put(redirectUri))

@@ -63,13 +63,15 @@ Check discovery before setting up the Android client. Replace the example
 hostname with the staging hostname.
 
 ```sh
-curl -sS -i https://staging.example.com/.well-known/oauth-authorization-server
+curl -sS -i https://staging.example.com/.well-known/cloudflare-access-protected-resource/api/session/access
+curl -sS -i https://<team-name>.cloudflareaccess.com/.well-known/oauth-authorization-server
 ```
 
-Expect a JSON response with authorization and token endpoints. A redirect to
-the Access login page means OAuth discovery is unavailable for that hostname.
-Check that Managed OAuth is enabled on the Access application that actually
-matches the staging hostname.
+Expect the first response to advertise the Android sign-in resource and its
+Access authorization server. Use that server in the second request and check
+its JSON response for the registration, authorization, and token endpoints.
+If the resource response omits OAuth support, check that Managed OAuth is
+enabled on the Access application that matches the sign-in path.
 
 For the phone check, sign in through the Android system browser using the
 authorization code flow with S256 PKCE and the staging API resource indicator.
