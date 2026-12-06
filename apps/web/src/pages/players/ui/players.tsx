@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import {
   Avatar,
   currentPlayerQuery,
@@ -9,12 +10,15 @@ import {
   updateFriendship,
 } from "@/entities/player";
 import { Loading, RequestError } from "@/shared/ui/request-state";
+import { AvatarCrop } from "./avatar-crop";
 
 export function PlayersPage({ profile }: { profile: Profile }) {
   const client = useQueryClient();
+  const [photo, setPhoto] = useState<File>();
   const avatar = useMutation({
     mutationFn: saveAvatar,
     onSuccess: async (saved) => {
+      setPhoto(undefined);
       client.setQueryData(currentPlayerQuery.queryKey, saved);
       await client.invalidateQueries();
     },
@@ -51,31 +55,45 @@ export function PlayersPage({ profile }: { profile: Profile }) {
         <h2 className="flex items-center gap-2 font-semibold">
           <Avatar player={profile} /> {profile.displayName}
         </h2>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="field">
-            Profile photo
-            <input
-              type="file"
-              accept="image/*"
-              disabled={avatar.isPending}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                if (file) avatar.mutate(file);
-                event.currentTarget.value = "";
-              }}
-            />
-          </label>
-          {profile.avatarUrl && (
-            <button
-              type="button"
-              className="action"
-              disabled={avatar.isPending}
-              onClick={() => avatar.mutate(null)}
-            >
-              Remove photo
-            </button>
-          )}
-        </div>
+        {photo ? (
+          <AvatarCrop
+            file={photo}
+            saving={avatar.isPending}
+            save={avatar.mutate}
+            cancel={() => {
+              setPhoto(undefined);
+              avatar.reset();
+            }}
+          />
+        ) : (
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="field">
+              Profile photo
+              <input
+                type="file"
+                accept="image/*"
+                disabled={avatar.isPending}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (file) {
+                    avatar.reset();
+                    setPhoto(file);
+                  }
+                }}
+              />
+            </label>
+            {profile.avatarUrl && (
+              <button
+                type="button"
+                className="action"
+                disabled={avatar.isPending}
+                onClick={() => avatar.mutate(null)}
+              >
+                Remove photo
+              </button>
+            )}
+          </div>
+        )}
         {avatar.isPending && <Loading>Saving photo…</Loading>}
         {avatar.error && <RequestError error={avatar.error} />}
       </section>

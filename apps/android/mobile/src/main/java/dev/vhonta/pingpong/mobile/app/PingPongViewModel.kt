@@ -116,8 +116,8 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
         directory.updateFriendship(playerId, accept)
     }
 
-    fun saveAvatar(uri: Uri?) = requests.run(fallback = "Could not update your photo. Try again.") {
-        directory.saveAvatar(uri)
+    fun saveAvatar(photo: ByteArray?) = requests.run(fallback = "Could not update your photo. Try again.") {
+        directory.saveAvatar(photo)
     }
 
     fun updateForeground(active: Boolean) {

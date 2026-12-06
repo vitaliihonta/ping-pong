@@ -139,6 +139,11 @@ internal fun CompetitionScoreboard(
         if (organizer && summary.isOpen && game.status == CompetitionGameStatus.Finished) {
             Button(onClick = state::rematchCompetitionGame, enabled = !state.busy) { Text("Rematch") }
         }
+        if (game.status == CompetitionGameStatus.Finished) {
+            OutlinedButton(onClick = state::backToCompetition, enabled = !state.busy) {
+                Text("Close game and return to competition")
+            }
+        }
         OutlinedButton(onClick = state::refreshCompetition, enabled = !state.refreshingCompetition) { Text("Refresh game") }
     }
     if (confirmAbandon && canScore) {

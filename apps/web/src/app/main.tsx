@@ -117,17 +117,21 @@ function ProductApp() {
     (signedOut || (me.error instanceof ApiError && me.error.status === 401))
   ) {
     return (
-      <main className="panel mx-auto my-6 max-w-md space-y-3">
-        <h1 className="text-xl font-bold">Ping Pong</h1>
-        {signOutError && <RequestError error={signOutError} retry={signOut} />}
-        <button
-          type="button"
-          className="action"
-          disabled={signingOut}
-          onClick={startWebSignIn}
-        >
-          Sign in
-        </button>
+      <main className="grid min-h-dvh place-items-center p-4">
+        <section className="panel w-full max-w-md space-y-4 text-center">
+          <h1 className="text-xl font-bold">Ping Pong</h1>
+          {signOutError && (
+            <RequestError error={signOutError} retry={signOut} />
+          )}
+          <button
+            type="button"
+            className="action w-full"
+            disabled={signingOut}
+            onClick={startWebSignIn}
+          >
+            Sign in
+          </button>
+        </section>
       </main>
     );
   }

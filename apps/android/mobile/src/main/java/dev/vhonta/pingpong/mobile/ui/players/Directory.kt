@@ -1,6 +1,5 @@
 package dev.vhonta.pingpong.mobile.ui.players
 
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +15,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -28,12 +31,11 @@ internal fun Directory(
     profile: Player,
     busy: Boolean,
     refresh: () -> Unit,
-    saveAvatar: (Uri?) -> Unit,
+    saveAvatar: (ByteArray?) -> Unit,
     updateFriendship: (String, Boolean) -> Unit,
 ) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) saveAvatar(uri)
-    }
+    var selectedUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> selectedUri = uri }
     Text("Players", style = MaterialTheme.typography.titleLarge)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -75,6 +77,12 @@ internal fun Directory(
                     }
                 }
             }
+        }
+    }
+    selectedUri?.let { uri ->
+        AvatarCropDialog(directory, uri, onCancel = { selectedUri = null }) { bytes ->
+            saveAvatar(bytes)
+            selectedUri = null
         }
     }
 }

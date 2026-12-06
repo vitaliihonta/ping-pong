@@ -1,0 +1,64 @@
+.PHONY: help install dev check test build start d1-migrate-local d1-migrate-remote deploy-worker android-build android-mobile-lint android-wear-lint emulator-setup emulator-start emulator-install
+
+help:
+	@printf '%s\n' \
+	  'install              Install npm workspace dependencies' \
+	  'dev                  Start API and web development servers' \
+	  'check                Run formatting, token, type, and test checks' \
+	  'test                 Run gateway tests against isolated local D1' \
+	  'build                Build backend and web workspaces' \
+	  'start                Start the production-style API server' \
+	  'd1-migrate-local     Apply pending D1 migrations locally' \
+	  'd1-migrate-remote    Apply pending D1 migrations to configured remote DB' \
+	  'deploy-worker        Deploy the Worker and container' \
+	  'android-build        Build phone and Wear OS debug APKs' \
+	  'android-mobile-lint  Lint the phone app' \
+	  'android-wear-lint    Lint the Wear OS app' \
+	  'emulator-setup       Install Android SDK packages and create the AVD' \
+	  'emulator-start       Start the Apple Silicon phone emulator' \
+	  'emulator-install     Build, install, and launch the phone app'
+
+install:
+	npm ci
+
+dev:
+	npm run dev
+
+check:
+	npm run check
+
+test:
+	npm test
+
+build:
+	npm run build
+
+start:
+	npm start
+
+d1-migrate-local:
+	npx wrangler@4.170.0 d1 migrations apply DB --local
+
+d1-migrate-remote:
+	npx wrangler@4.170.0 d1 migrations apply DB --remote
+
+deploy-worker:
+	npx wrangler@4.170.0 deploy
+
+android-build:
+	cd apps/android && ./gradlew :mobile:assembleDebug :wear:assembleDebug
+
+android-mobile-lint:
+	cd apps/android && ./gradlew :mobile:lintDebug
+
+android-wear-lint:
+	cd apps/android && ./gradlew :wear:lintDebug
+
+emulator-setup:
+	./apps/android/emulator setup
+
+emulator-start:
+	./apps/android/emulator start
+
+emulator-install:
+	./apps/android/emulator install

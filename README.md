@@ -144,18 +144,22 @@ Both apps use the application ID `dev.vhonta.pingpong`. Sign both with the same 
 
 ### Local phone emulator on Apple Silicon
 
-Install a JDK (17 or newer) and Google's Android command-line tools. With Homebrew, install `temurin@17` and `android-commandlinetools` as casks. The script defaults to Homebrew's SDK path. Set `ANDROID_HOME` if you use the SDK from Android Studio or another location.
+Install Coursier and Google's Android command-line tools. With Homebrew, run `brew install coursier` and `brew install --cask android-commandlinetools`. Coursier sets `JAVA_HOME` to Temurin 17 for the current shell. Set `ANDROID_HOME` before running the commands if you use the SDK from Android Studio or another location.
 
 From the project root, run setup, review the Android SDK licenses when prompted, then start the emulator.
 
 ```sh
+eval "$(cs java --jvm temurin:17 --architecture arm64 --env)"
+export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 ./apps/android/emulator setup
 ./apps/android/emulator start
 ```
 
-If your shell already points `JAVA_HOME` at an older JDK, run `export JAVA_HOME="$(/usr/libexec/java_home -v '17+')"` before running setup or building the app.
+Run the Coursier and SDK commands in each new terminal before direct Gradle or Android Make targets. Use `java -version` to verify the selected JDK.
 
 Setup creates `Ping_Pong_Dev_API_35`, a Pixel 6 with the Android 35 ARM64 system image and laptop keyboard input enabled. It installs SDK Platform 36 and Build Tools 35.0.0 for the app build. Android SDK Manager supplies the available revisions of the emulator, platform tools, and system image. The AVD keeps installed apps and sign-in state across launches.
+
+Every `emulator start` also ensures `hw.keyboard=yes` in the AVD configuration, so the Mac keyboard remains attached to the emulator.
 
 After the home screen appears, open a second terminal and build, install, and launch the app.
 
@@ -168,3 +172,35 @@ For browser sign-in, you can pass an official Firefox Android ARM64 release APK 
 ```sh
 ./apps/android/emulator install ~/Downloads/firefox-arm64.apk
 ```
+
+### Make commands
+
+Run these from the repository root. `make help` lists the targets.
+
+```sh
+make install              # npm ci
+make dev                  # API and web development servers
+make check                # formatting, tokens, types, and tests
+make test                 # gateway tests with isolated local D1
+make build                # backend and web production build
+make start                # production-style API server
+make d1-migrate-local    # apply D1 migrations to local storage
+make d1-migrate-remote   # apply D1 migrations to the configured remote DB
+make deploy-worker       # deploy Worker and container
+make android-build        # phone and Wear OS debug APKs
+make android-mobile-lint  # phone lint
+make android-wear-lint    # Wear OS lint
+make emulator-setup       # install SDK packages and create the AVD
+make emulator-start       # start the phone emulator
+make emulator-install     # build, install, and launch the phone app
+```
+
+To install Firefox for browser sign-in, run `./apps/android/emulator install ~/Downloads/firefox-arm64.apk`.
+
+The remote migration and deployment targets act on the Cloudflare account and database selected by Wrangler. Confirm `wrangler.jsonc` points to the intended resources and authenticate Wrangler before running either target. Apply remote migrations before deploying code that needs the schema.
+
+### Check the Cloudflare Access sign-in label
+
+If the hosted login shows an unexpected application name, check the application matching the Ping Pong hostname and sign-in path in **Zero Trust → Access controls → Applications**. Its name controls the application label. [Cloudflare Access applications](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/applications/methods/update/)
+
+If the unexpected label is the organization heading, inspect **Zero Trust → Reusable components → Custom pages → Access login page**. Organization branding applies across the account's Access applications. Verify the resulting login in a fresh private browser window. [Cloudflare Access login page](https://developers.cloudflare.com/cloudflare-one/reusable-components/custom-pages/access-login-page/)
