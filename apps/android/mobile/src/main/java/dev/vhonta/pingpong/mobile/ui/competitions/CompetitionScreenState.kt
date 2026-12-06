@@ -32,6 +32,7 @@ internal class CompetitionScreenState(
     private val repository: CompetitionRepository,
     private val session: SessionState,
     private val requests: RequestState,
+    private val gameStarted: (String, CompetitionGame) -> Unit,
     private val navigate: (CompetitionDestination) -> Unit,
 ) {
     var competitions by mutableStateOf<List<CompetitionSummary>?>(null)
@@ -285,6 +286,7 @@ internal class CompetitionScreenState(
             }
             throw error
         }
+        gameStarted(current.summary.id, added)
         refreshAfterWrite(current.summary.id, added)
         savedCompetition.selectGame(added.id)
         navigate(CompetitionDestination.Scoreboard)
@@ -401,6 +403,7 @@ internal class CompetitionScreenState(
             if (error.status == 409 || error.code == "NOT_GAME_ORGANIZER") requestCompetitionRefresh()
             throw error
         }
+        gameStarted(current.summary.id, created)
         refreshAfterWrite(current.summary.id, created)
         savedCompetition.selectGame(created.id)
     }

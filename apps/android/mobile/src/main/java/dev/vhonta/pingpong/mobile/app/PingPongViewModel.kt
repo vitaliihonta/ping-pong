@@ -7,12 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import dev.vhonta.pingpong.mobile.data.competitions.CompetitionRepository
-import dev.vhonta.pingpong.mobile.data.invitations.GameInvitationRepository
 import dev.vhonta.pingpong.mobile.data.invitations.InvitationWatchHandoff
 import dev.vhonta.pingpong.mobile.data.network.ApiFailure
-import dev.vhonta.pingpong.mobile.data.players.PlayerRepository
-import dev.vhonta.pingpong.mobile.data.session.SessionRepository
 import dev.vhonta.pingpong.mobile.ui.RequestState
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionDestination
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionScreenState
@@ -21,30 +17,29 @@ import dev.vhonta.pingpong.mobile.ui.players.PlayerDirectoryState
 import dev.vhonta.pingpong.mobile.ui.session.SessionState
 
 internal class PingPongViewModel(application: Application) : AndroidViewModel(application) {
-    private val playerRepository = PlayerRepository()
-    val session = SessionState(
-        SessionRepository(application, "${application.packageName}:/oauth/callback"),
-        playerRepository,
-    )
-    val directory = PlayerDirectoryState(playerRepository, session, application.contentResolver)
+    private val app = application as PingPongApplication
+    val session = app.session
+    val directory = PlayerDirectoryState(app.players, session, application.contentResolver)
     private val requests = RequestState(viewModelScope, ::resetProfile)
     val competition = CompetitionScreenState(
         viewModelScope,
-        CompetitionRepository(),
+        app.competitions,
         session,
         requests,
+        app.watchScoreboard::publish,
     ) { destination ->
         page = when (destination) {
             CompetitionDestination.Detail -> Page.CompetitionDetail
             CompetitionDestination.Scoreboard -> Page.Scoreboard
         }
     }
-    val invitations = GameInvitationState(viewModelScope, GameInvitationRepository(), session, requests) {
+    val invitations = GameInvitationState(viewModelScope, app.invitations, session, requests) {
         competition.openInvitedGame(it.competitionId, it.gameId)
     }
     private val watchHandoff = InvitationWatchHandoff(
         application, viewModelScope, invitations::pendingForWatch, invitations::openFromWatch,
     )
+    private val openWatchInvitation = invitations::openResolvedFromWatch
 
     private var initialized = false
     val busy get() = requests.busy
@@ -57,10 +52,12 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
     fun initialize() {
         if (initialized) return
         initialized = true
+        app.openWatchInvitation = openWatchInvitation
         if (session.pending == null) loadProfile()
     }
 
     override fun onCleared() {
+        if (app.openWatchInvitation === openWatchInvitation) app.openWatchInvitation = null
         watchHandoff.close()
         super.onCleared()
     }
@@ -127,6 +124,10 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
 
     private suspend fun loadCompetitions() {
         invitations.refreshAccount()
+        app.queuedWatchInvitation?.let { (owner, id) ->
+            if (owner == session.account?.player?.id) invitations.highlightFromWatch(id)
+            app.queuedWatchInvitation = null
+        }
         competition.load()
         directory.load()
     }
@@ -138,6 +139,8 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
     }
 
     private fun clearPlayerState() {
+        app.queuedWatchInvitation = null
+        app.watchScoreboard.clearSubscriptions()
         directory.clear()
         competition.clear()
         invitations.clear()

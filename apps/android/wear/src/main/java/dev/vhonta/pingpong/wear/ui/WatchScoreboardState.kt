@@ -1,0 +1,350 @@
+package dev.vhonta.pingpong.wear.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.vhonta.pingpong.scoreboard.WatchCommand
+import dev.vhonta.pingpong.scoreboard.WatchCommandKind
+import dev.vhonta.pingpong.scoreboard.WatchGame
+import dev.vhonta.pingpong.scoreboard.WatchSnapshot
+import dev.vhonta.pingpong.scoreboard.uuid
+import dev.vhonta.pingpong.wear.data.InvitationPhoneClient
+import dev.vhonta.pingpong.wear.data.PendingWatchCommand
+import dev.vhonta.pingpong.wear.data.PendingWatchCommandStore
+import dev.vhonta.pingpong.wear.data.ScoreboardPhoneClient
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+
+internal data class WatchInvitation(val id: String, val phoneId: String, val game: WatchGame?, val name: String?)
+
+internal class WatchScoreboardState(
+    private val scope: CoroutineScope,
+    private val phone: ScoreboardPhoneClient,
+    private val invitations: InvitationPhoneClient,
+    private val commandStore: PendingWatchCommandStore,
+) {
+    var created by mutableStateOf<WatchGame?>(null)
+        private set
+    var invitation by mutableStateOf<WatchInvitation?>(null)
+        private set
+    var selected by mutableStateOf<WatchGame?>(null)
+        private set
+    var snapshot by mutableStateOf<WatchSnapshot?>(null)
+        private set
+    var connection by mutableStateOf<String?>("Connecting to phone…")
+        private set
+    var feedback by mutableStateOf<String?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+
+    private var phoneId: String? = null
+    private var accountId by mutableStateOf<String?>(null)
+    private var pending by mutableStateOf(commandStore.load())
+    private var rejectedCorrection by mutableStateOf<Pair<WatchGame, Long>?>(null)
+    private var reconcile = pending != null
+    private var generation = 0
+    private var poll: Job? = null
+    private var action: Job? = null
+    private var stopListening: (() -> Unit)? = null
+    private val refresh = Channel<Unit>(Channel.CONFLATED)
+
+    val pendingGame: WatchGame?
+        get() = pending?.command?.game?.takeIf { it.accountId == accountId }
+    val canWrite get() = connection == null && !busy && pending == null
+    val canRetry get() = connection == null && !busy && pendingGame == selected && pendingGame != null
+
+    fun start() {
+        if (poll?.isActive == true) return
+        stopListening = phone.listen { source ->
+            if (source == phoneId && selected != null) refresh.trySend(Unit)
+        }
+        poll = scope.launch {
+            while (true) {
+                val started = generation
+                try {
+                    if (!busy) readPhone(started)
+                } catch (_: TimeoutCancellationException) {
+                    if (started == generation) disconnected()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (started == generation) disconnected()
+                }
+                withTimeoutOrNull(4_000L) { refresh.receive() }
+            }
+        }
+    }
+
+    fun stop() {
+        generation++
+        poll?.cancel()
+        action?.cancel()
+        stopListening?.invoke()
+        stopListening = null
+        connection = "Connecting to phone…"
+        if (pending != null) reconcile = true
+    }
+
+    fun select(game: WatchGame) {
+        if (busy || game.accountId != accountId || connection != null) return
+        generation++
+        selected = game
+        snapshot = null
+        feedback = null
+        connection = "Loading game…"
+        refresh.trySend(Unit)
+    }
+
+    fun showOffers() {
+        if (busy) return
+        generation++
+        selected = null
+        snapshot = null
+        created = null
+        invitation = null
+        feedback = null
+        connection = "Connecting to phone…"
+        refresh.trySend(Unit)
+    }
+
+    private suspend fun readPhone(started: Int) {
+        val current = phone.find(phoneId ?: pending?.phoneId)
+        if (started != generation) return
+        if (current == null) {
+            val legacy = invitations.pending()
+            if (started == generation) {
+                val legacyPhone = legacy.phoneId
+                if (legacyPhone == null) {
+                    disconnected()
+                } else if (selected != null) {
+                    disconnected()
+                } else {
+                    accountId = null
+                    created = null
+                    invitation = legacy.invitationId?.let { WatchInvitation(it, legacyPhone, null, null) }
+                    connection = "Update Ping Pong on your phone to use the watch scoreboard."
+                }
+            }
+            return
+        }
+        val previousPhone = phoneId ?: pending?.phoneId
+        if (previousPhone != null && previousPhone != current.id) clearAccount()
+        phoneId = current.id
+        val game = selected
+        if (game == null) {
+            val reply = phone.request(current.id, "offers")
+            if (started == generation) readOffers(current.id, reply)
+            return
+        }
+
+        val reply = phone.request(current.id, "snapshot", game.json())
+        if (started != generation) return
+        when (reply.getString("status")) {
+            "ok" -> {
+                val saved = WatchSnapshot.read(reply.getJSONObject("snapshot"))
+                if (saved.game != game || saved.revision < (snapshot?.revision ?: 0L)) return
+                snapshot = saved
+                connection = null
+                val unconfirmed = pending
+                if (reconcile && unconfirmed?.phoneId == current.id && unconfirmed.command.game == game) {
+                    reconcile = false
+                    send(unconfirmed, automatic = true)
+                }
+            }
+            "missing", "rejected" -> {
+                snapshot = null
+                if (pending?.command?.game == game) clearPending()
+                connection = "This game is unavailable on the watch."
+            }
+            else -> handleStatus(reply)
+        }
+    }
+
+    private fun readOffers(currentPhoneId: String, reply: JSONObject) {
+        if (reply.getString("status") != "ok") {
+            handleStatus(reply)
+            return
+        }
+        val owner = reply.uuid("accountId")
+        if ((accountId != null && accountId != owner) ||
+            pending?.command?.game?.accountId?.let { it != owner } == true
+        ) clearAccount()
+        accountId = owner
+        created = reply.optJSONObject("created")?.let(WatchGame::read)?.takeIf { it.accountId == owner }
+        invitation = reply.optJSONObject("invited")?.let {
+            val game = WatchGame.read(it)
+            if (game.accountId != owner) null
+            else WatchInvitation(it.uuid("invitationId"), currentPhoneId, game, it.getString("competitionName"))
+        }
+        connection = null
+    }
+
+    fun openOnPhone(invitation: WatchInvitation) {
+        if (busy || this.invitation != invitation) return
+        if (invitation.game != null && connection != null) return
+        busy = true
+        generation++
+        action = scope.launch {
+            try {
+                val result = if (invitation.game != null) {
+                    val reply = phone.request(
+                        invitation.phoneId, "open_on_phone", invitation.game.json().put("invitationId", invitation.id),
+                    )
+                    reply.getString("status")
+                } else invitations.open(invitation.phoneId, invitation.id)
+                if (result == "opened") this@WatchScoreboardState.invitation = null
+                feedback = when (result) {
+                    "opened" -> "Game opened on phone"
+                    "queued" -> "Open the invitation in Ping Pong on your phone"
+                    "account_changed", "signed_out" -> {
+                        clearAccount()
+                        null
+                    }
+                    else -> "Could not open the game on phone"
+                }
+            } catch (_: TimeoutCancellationException) {
+                feedback = "Could not open the game on phone"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                feedback = "Could not open the game on phone"
+            } finally {
+                busy = false
+                refresh.trySend(Unit)
+            }
+        }
+    }
+
+    fun award(displayed: WatchSnapshot, playerId: String) {
+        if (displayed != snapshot || !displayed.canScore || displayed.players.none { it.id == playerId }) return
+        submit(displayed, WatchCommandKind.Point, playerId)
+    }
+
+    fun correct(displayed: WatchSnapshot, kind: WatchCommandKind) {
+        if (displayed != snapshot) return
+        val target = correctionTarget(displayed, kind) ?: return
+        val version = displayed.historyVersion ?: return
+        submit(displayed, kind, target.targetId, version)
+    }
+
+    fun correctionTarget(displayed: WatchSnapshot, kind: WatchCommandKind) =
+        if (rejectedCorrection == (displayed.game to displayed.historyVersion)) null
+        else when (kind) {
+            WatchCommandKind.Undo -> displayed.undo
+            WatchCommandKind.Redo -> displayed.redo
+            WatchCommandKind.Point -> null
+        }
+
+    private fun submit(displayed: WatchSnapshot, kind: WatchCommandKind, targetId: String, version: Long? = null) {
+        val device = phoneId ?: return
+        if (!canWrite || displayed.game != selected || displayed.game.accountId != accountId) return
+        val command = WatchCommand(displayed.game, UUID.randomUUID().toString(), kind, targetId, version)
+        val unconfirmed = PendingWatchCommand(device, command)
+        if (!commandStore.save(unconfirmed)) {
+            feedback = "Could not save the score action. Try again."
+            return
+        }
+        pending = unconfirmed
+        send(unconfirmed, automatic = false)
+    }
+
+    fun retry() {
+        val unconfirmed = pending ?: return
+        if (!canRetry || unconfirmed.phoneId != phoneId) return
+        send(unconfirmed, automatic = false)
+    }
+
+    private fun send(unconfirmed: PendingWatchCommand, automatic: Boolean) {
+        busy = true
+        generation++
+        feedback = null
+        action = scope.launch {
+            try {
+                val reply = phone.request(unconfirmed.phoneId, "command", unconfirmed.command.json())
+                when (reply.getString("status")) {
+                    "saved" -> {
+                        if (reply.optString("actionId") == unconfirmed.command.actionId) {
+                            clearPending()
+                        } else uncertain(automatic)
+                    }
+                    "invalid", "missing", "rejected" -> {
+                        val code = reply.optString("code")
+                        if (code == "STALE_GAME_HISTORY" || code == "GAME_HISTORY_LOCKED") {
+                            val command = unconfirmed.command
+                            command.expectedSequence?.let { rejectedCorrection = command.game to it }
+                        }
+                        clearPending()
+                        feedback = reply.optString("message").ifBlank { "This score change is unavailable." }
+                    }
+                    "account_changed", "signed_out" -> handleStatus(reply)
+                    else -> uncertain(automatic)
+                }
+            } catch (_: TimeoutCancellationException) {
+                uncertain(automatic)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                uncertain(automatic)
+            } finally {
+                busy = false
+                if (connection == null) connection = "Refreshing score…"
+                refresh.trySend(Unit)
+            }
+        }
+    }
+
+    private fun handleStatus(reply: JSONObject) {
+        when (reply.getString("status")) {
+            "signed_out" -> {
+                clearAccount()
+                connection = "Sign in to Ping Pong on your phone."
+            }
+            "account_changed" -> {
+                clearAccount()
+                connection = "Connecting to phone…"
+                refresh.trySend(Unit)
+            }
+            else -> disconnected()
+        }
+    }
+
+    private fun uncertain(automatic: Boolean) {
+        if (!automatic) reconcile = true
+        feedback = "Score change unconfirmed"
+        connection = "Checking connection…"
+    }
+
+    private fun disconnected() {
+        if (connection == null && pending != null) reconcile = true
+        connection = if (snapshot == null) "Could not reach the phone" else "Phone disconnected. Score may be out of date."
+        if (selected == null) {
+            created = null
+            invitation = null
+        }
+    }
+
+    private fun clearAccount() {
+        accountId = null
+        selected = null
+        snapshot = null
+        created = null
+        invitation = null
+        feedback = null
+        rejectedCorrection = null
+        clearPending()
+    }
+
+    private fun clearPending() {
+        reconcile = false
+        pending = null
+        commandStore.clear()
+    }
+}
