@@ -1,0 +1,232 @@
+package dev.vhonta.pingpong.mobile.data.watch
+
+import android.content.Context
+import com.google.android.gms.wearable.Wearable
+import dev.vhonta.pingpong.mobile.data.competitions.Competition
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionEvent
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGame
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionGameStatus
+import dev.vhonta.pingpong.mobile.data.competitions.CompetitionRepository
+import dev.vhonta.pingpong.mobile.data.competitions.CorrectionAction
+import dev.vhonta.pingpong.mobile.data.competitions.CorrectionDirection
+import dev.vhonta.pingpong.mobile.data.competitions.CorrectionTarget
+import dev.vhonta.pingpong.mobile.data.competitions.PointAction
+import dev.vhonta.pingpong.mobile.data.invitations.GameInvitation
+import dev.vhonta.pingpong.mobile.data.invitations.GameInvitationRepository
+import dev.vhonta.pingpong.mobile.data.network.ApiFailure
+import dev.vhonta.pingpong.mobile.ui.session.SessionState
+import dev.vhonta.pingpong.scoreboard.WatchCommand
+import dev.vhonta.pingpong.scoreboard.WatchCommandKind
+import dev.vhonta.pingpong.scoreboard.WatchCorrection
+import dev.vhonta.pingpong.scoreboard.WatchGame
+import dev.vhonta.pingpong.scoreboard.WatchPlayer
+import dev.vhonta.pingpong.scoreboard.WatchScoreboardProtocol
+import dev.vhonta.pingpong.scoreboard.WatchSnapshot
+import dev.vhonta.pingpong.scoreboard.uuid
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONException
+import org.json.JSONObject
+
+internal class WatchScoreboardBridge(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val session: SessionState,
+    private val competitions: CompetitionRepository,
+    private val invitations: GameInvitationRepository,
+    private val openInvitation: suspend (String, GameInvitation) -> String,
+) {
+    private val references = context.getSharedPreferences("watch-scoreboard", Context.MODE_PRIVATE)
+    private val messages = Wearable.getMessageClient(context)
+    private data class Subscription(val game: WatchGame, val job: Job)
+    private val subscriptions = mutableMapOf<String, Subscription>()
+
+    fun publish(competitionId: String, saved: CompetitionGame) {
+        val accountId = session.account?.player?.id ?: return
+        val game = WatchGame(accountId, competitionId, saved.id)
+        references.edit().putString(accountId, game.json().toString()).apply()
+    }
+
+    fun clearSubscriptions() {
+        subscriptions.values.forEach { it.job.cancel() }
+        subscriptions.clear()
+    }
+
+    suspend fun request(nodeId: String, path: String, payload: ByteArray): JSONObject {
+        return try {
+            dispatch(nodeId, path, payload)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: ApiFailure) {
+            when {
+                error.requiresSignIn || error.code == "REGISTRATION_REQUIRED" -> reply("signed_out")
+                error.status in 400..499 && error.status != 408 && error.status != 429 ->
+                    reply("rejected").put("code", error.code).put("message", error.message)
+                else -> reply("unavailable")
+            }
+        } catch (_: Exception) {
+            reply("unavailable")
+        }
+    }
+
+    private suspend fun dispatch(nodeId: String, path: String, payload: ByteArray): JSONObject {
+        session.loadProfile(onlyIfMissing = true)
+        val accountId = session.account?.player?.id ?: return reply("signed_out")
+        val prefix = WatchScoreboardProtocol.path
+        return when (path) {
+            "$prefix/offers" -> offers(accountId)
+            "$prefix/snapshot" -> {
+                val game = decode(payload, WatchGame::read) ?: return reply("invalid")
+                if (game.accountId != accountId) reply("account_changed") else snapshot(nodeId, game)
+            }
+            "$prefix/command" -> {
+                val command = decode(payload, WatchCommand::read) ?: return reply("invalid")
+                if (command.game.accountId != accountId) reply("account_changed") else submit(command)
+            }
+            "$prefix/open_on_phone" -> {
+                val (game, invitationId) = decode(payload) { WatchGame.read(it) to it.uuid("invitationId") }
+                    ?: return reply("invalid")
+                if (game.accountId != accountId) reply("account_changed") else openOnPhone(game, invitationId)
+            }
+            else -> reply("unavailable")
+        }
+    }
+
+    private fun <T> decode(payload: ByteArray, read: (JSONObject) -> T): T? = try {
+        read(JSONObject(payload.decodeToString()))
+    } catch (_: JSONException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    private suspend fun openOnPhone(game: WatchGame, invitationId: String): JSONObject {
+        val invitation = session.authenticated(invitations::list).find {
+            it.id == invitationId && it.competitionId == game.competitionId && it.gameId == game.gameId
+        } ?: return reply("missing")
+        return reply(openInvitation(game.accountId, invitation))
+    }
+
+    private suspend fun offers(accountId: String): JSONObject {
+        val created = references.getString(accountId, null)?.let {
+            WatchGame.read(JSONObject(it)).takeIf { game -> game.accountId == accountId }
+        }
+        val invitation = session.authenticated(invitations::list).firstOrNull()
+        return reply("ok").put("accountId", accountId).put("created", created?.json())
+            .put("invited", invitation?.let {
+                WatchGame(accountId, it.competitionId, it.gameId).json()
+                    .put("invitationId", it.id).put("competitionName", it.competitionName)
+            })
+    }
+
+    private suspend fun snapshot(nodeId: String, reference: WatchGame): JSONObject {
+        val competition = loadCompetition(reference)
+        val game = competition.viewableGame(reference) ?: return reply("missing")
+        if (competition.summary.isOpen) subscribe(nodeId, reference, competition.revision)
+
+        val players = game.scores.map { score ->
+            val name = competition.summary.roster.firstOrNull { it.id == score.playerId }?.displayName
+                ?: return reply("unavailable")
+            WatchPlayer(score.playerId, name, score.points)
+        }
+        val organizer = game.creatorId == reference.accountId
+        val history = game.history.takeIf {
+            organizer && competition.summary.isOpen && competition.games.none { it.rematchOfId == game.id }
+        }
+        val result = when (game.status) {
+            CompetitionGameStatus.InProgress -> null
+            CompetitionGameStatus.Abandoned -> "Game abandoned"
+            CompetitionGameStatus.Finished -> when {
+                game.tied -> "Game tied"
+                else -> players.firstOrNull { it.id == game.winnerId }?.let { "${it.name} wins" } ?: "Game finished"
+            }
+        }
+        val view = WatchSnapshot(
+            reference, competition.revision, players, result, organizer,
+            organizer && competition.summary.isOpen && game.status == CompetitionGameStatus.InProgress,
+            game.historyVersion, history?.undo?.let { WatchCorrection(it.targetId, it.label) },
+            history?.redo?.let { WatchCorrection(it.targetId, it.label) },
+        )
+        return reply("ok").put("snapshot", view.json())
+    }
+
+    private suspend fun submit(command: WatchCommand): JSONObject {
+        val reference = command.game
+        val game = loadCompetition(reference).viewableGame(reference) ?: return reply("missing")
+        if (game.creatorId != reference.accountId) return reply("rejected")
+            .put("message", "Only the game organizer can change the score.")
+
+        // NestJS resolves an existing action ID before testing the current score or history.
+        // Forward the original request even if its first delivery already finished or corrected the game.
+        session.authenticated { token ->
+            when (command.kind) {
+                WatchCommandKind.Point -> {
+                    if (game.scores.none { it.playerId == command.targetId }) {
+                        throw ApiFailure(400, "INVALID_SCORING_PLAYER", "Choose a player in this game.")
+                    }
+                    competitions.awardPoint(
+                        token, reference.competitionId, reference.gameId, PointAction(command.targetId, command.actionId),
+                    )
+                }
+                WatchCommandKind.Undo, WatchCommandKind.Redo -> {
+                    val direction = if (command.kind == WatchCommandKind.Undo) CorrectionDirection.Undo else CorrectionDirection.Redo
+                    val action = CorrectionAction(
+                        direction, command.actionId, requireNotNull(command.expectedSequence),
+                        CorrectionTarget(command.targetId, ""),
+                    )
+                    competitions.correctGame(token, reference.competitionId, reference.gameId, action)
+                }
+            }
+        }
+        return reply("saved").put("actionId", command.actionId)
+    }
+
+    private suspend fun loadCompetition(game: WatchGame) = session.authenticated {
+        competitions.competition(it, game.competitionId)
+    }
+
+    private fun Competition.viewableGame(reference: WatchGame) = games.firstOrNull { game ->
+        game.id == reference.gameId &&
+            (game.creatorId == reference.accountId || game.scores.any { it.playerId == reference.accountId })
+    }
+
+    private fun subscribe(nodeId: String, game: WatchGame, revision: Long) {
+        val active = subscriptions[nodeId]
+        if (active?.game == game && active.job.isActive) return
+        active?.job?.cancel()
+        val version = session.version
+        val subscription = scope.launch {
+            // Foreground watch reads renew this short-lived stream. Reads recover from missed hints.
+            withTimeoutOrNull(20_000L) {
+                try {
+                    var lastRevision = revision
+                    session.authenticated { token ->
+                        competitions.events(token, game.competitionId).collect { event ->
+                            if (session.version != version) return@collect
+                            if (event is CompetitionEvent.Changed) {
+                                if (event.revision <= lastRevision) return@collect
+                                lastRevision = event.revision
+                            }
+                            messages.sendMessage(nodeId, WatchScoreboardProtocol.changed, byteArrayOf())
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The watch still refreshes from the saved snapshot.
+                }
+            }
+        }
+        subscriptions[nodeId] = Subscription(game, subscription)
+        subscription.invokeOnCompletion {
+            scope.launch {
+                if (subscriptions[nodeId]?.job == subscription) subscriptions.remove(nodeId)
+            }
+        }
+    }
+
+    private fun reply(status: String) = JSONObject().put("status", status)
+}

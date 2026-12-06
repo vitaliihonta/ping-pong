@@ -26,6 +26,8 @@ internal class SessionState(
     private var generation = 0
     val version get() = generation
     private val renewal = Mutex()
+    private val profileLoad = Mutex()
+    private var restored = false
 
     var pending: ManagedOAuth.Pending? = null
     var browserUrl by mutableStateOf<Uri?>(null)
@@ -35,8 +37,15 @@ internal class SessionState(
 
     val canRetryProfile: Boolean get() = credential != null && account == null
 
-    suspend fun loadProfile() {
-        credential = credential ?: repository.loadCredential()
+    suspend fun loadProfile(onlyIfMissing: Boolean = false) = profileLoad.withLock {
+        if (onlyIfMissing && account != null) return@withLock
+        val started = generation
+        if (!restored) {
+            val saved = repository.loadCredential()
+            if (generation != started) return@withLock
+            credential = saved
+            restored = true
+        }
         readProfile()
     }
 
@@ -70,6 +79,7 @@ internal class SessionState(
 
     suspend fun finishSignIn(callback: Callback.Exchange) {
         credential = repository.finishSignIn(callback.code, callback.attempt)
+        restored = true
         generation++
         readProfile()
     }
@@ -89,7 +99,9 @@ internal class SessionState(
 
     private suspend fun readProfile() {
         val saved = credential ?: return
-        account = if (saved.registration) repository.registration(saved) else authenticated(players::me)
+        val started = generation
+        val profile = if (saved.registration) repository.registration(saved) else authenticated(players::me)
+        if (generation == started) account = profile
     }
 
     suspend fun signOut() = renewal.withLock { repository.signOut() }
@@ -105,6 +117,7 @@ internal class SessionState(
 
     fun expire() {
         generation++
+        restored = true
         credential = null
         account = null
     }

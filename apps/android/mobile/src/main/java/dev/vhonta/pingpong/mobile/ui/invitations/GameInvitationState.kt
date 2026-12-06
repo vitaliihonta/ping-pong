@@ -99,19 +99,26 @@ internal class GameInvitationState(
         if (pendingForWatch() != id) return "unavailable"
         return try {
             val invitation = refresh().find { it.id == id } ?: return "unavailable"
-            if (foreground && !requests.busy) {
-                openGame(invitation)
-                acknowledge(invitation)
-                "opened"
-            } else {
-                watchSelection = invitation.id
-                "queued"
-            }
+            openResolvedFromWatch(invitation)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             "unavailable"
         }
+    }
+
+    fun highlightFromWatch(id: String) {
+        watchSelection = id
+    }
+
+    suspend fun openResolvedFromWatch(invitation: GameInvitation): String {
+        if (!foreground || requests.busy) {
+            highlightFromWatch(invitation.id)
+            return "queued"
+        }
+        openGame(invitation)
+        acknowledge(invitation)
+        return "opened"
     }
 
     private suspend fun acknowledge(invitation: GameInvitation) {
