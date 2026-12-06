@@ -3,7 +3,10 @@ import { apiError } from "../api-errors.ts";
 
 @Injectable()
 export class SpeechClient {
-  async transcribe(audio: Buffer, players: readonly string[]) {
+  async transcribe(
+    audio: Buffer,
+    players: readonly { id: string; name: string }[],
+  ) {
     const response = await fetch(
       "http://ping-pong-speech.internal/transcribe",
       {
@@ -11,7 +14,9 @@ export class SpeechClient {
         headers: {
           "Content-Type": "audio/wav",
           "X-Voice-Players": encodeURIComponent(
-            JSON.stringify(players.map((name) => name.slice(0, 160))),
+            JSON.stringify(
+              players.map(({ id, name }) => ({ id, name: name.slice(0, 160) })),
+            ),
           ),
         },
         body: audio,
@@ -28,7 +33,7 @@ export class SpeechClient {
       throw apiError(
         503,
         "SPEECH_UNAVAILABLE",
-        "Could not reach Whisper. Arm voice again to retry.",
+        "Cloudflare voice scoring is unavailable. Arm voice again to retry.",
       );
     const payload = await response.json().catch(() => null);
     if (
@@ -36,17 +41,22 @@ export class SpeechClient {
       typeof payload !== "object" ||
       !("text" in payload) ||
       typeof payload.text !== "string" ||
-      !("intent" in payload) ||
-      (payload.intent !== "undo" &&
-        payload.intent !== "player1" &&
-        payload.intent !== "player2" &&
-        payload.intent !== "none")
+      !("command" in payload) ||
+      !("playerId" in payload) ||
+      (payload.command === "point"
+        ? typeof payload.playerId !== "string"
+        : (payload.command !== "undo" && payload.command !== "none") ||
+          payload.playerId !== null)
     )
       throw apiError(
         503,
         "SPEECH_UNAVAILABLE",
-        "Whisper returned an invalid response.",
+        "Cloudflare voice scoring returned an invalid response.",
       );
-    return { text: payload.text, intent: payload.intent };
+    return {
+      text: payload.text,
+      command: payload.command,
+      playerId: payload.playerId,
+    };
   }
 }

@@ -542,7 +542,8 @@ test("NestJS player and competition API persists and authorizes requests through
 
   const fetchHttp = fetch;
   let failAvatarUpload = false;
-  let transcription = "Point for Alex, please";
+  let transcription = "Point for Sam, please";
+  let interpretation = { command: "none", playerId: null };
   let voiceClips = 0;
   t.mock.method(globalThis, "fetch", (url, options) => {
     if (url === `http://${speechHostname}/transcribe`) {
@@ -551,7 +552,11 @@ test("NestJS player and competition API persists and authorizes requests through
         async run(model) {
           return model === "@cf/openai/whisper-large-v3-turbo"
             ? { text: transcription }
-            : { choices: [{ message: { content: "A" } }] };
+            : {
+                choices: [
+                  { message: { content: JSON.stringify(interpretation) } },
+                ],
+              };
         },
       });
     }
@@ -1003,6 +1008,7 @@ test("NestJS player and competition API persists and authorizes requests through
     403,
   );
   assert.equal(voiceClips, 0);
+  interpretation = { command: "point", playerId: samId };
   assert.equal(
     (await (await prepare(alex, { ...voiceMetadata, preview: true })).json())
       .status,
@@ -1015,11 +1021,13 @@ test("NestJS player and competition API persists and authorizes requests through
     code: "VOICE_ACTION_EXPIRED",
   });
   transcription = ".4 V";
+  interpretation = { command: "none", playerId: null };
   assert.equal(
     (await (await prepare(alex, voiceMetadata)).json()).status,
     "unclear",
   );
-  transcription = "Point for Alex, please";
+  transcription = "Point for Sam, please";
+  interpretation = { command: "point", playerId: samId };
   assert.equal(
     (await (await prepare(alex, voiceMetadata)).json()).status,
     "ready",
@@ -1028,12 +1036,14 @@ test("NestJS player and competition API persists and authorizes requests through
     email: alex,
     data: attempt,
   });
-  assert.equal(firstVoiceSave.players.find(({ id }) => id === alexId).score, 1);
+  assert.equal(firstVoiceSave.players.find(({ id }) => id === samId).score, 1);
+  assert.equal(firstVoiceSave.players.find(({ id }) => id === alexId).score, 0);
   assert.deepEqual(
     await request(`${voice}/save`, { email: alex, data: attempt }),
     firstVoiceSave,
   );
   transcription = "Скасовано";
+  interpretation = { command: "undo", playerId: null };
   const undo = { sessionId: attempt.sessionId, utteranceId: randomUUID() };
   assert.equal(
     (
@@ -1048,7 +1058,7 @@ test("NestJS player and competition API persists and authorizes requests through
     "ready",
   );
   const undone = await request(`${voice}/save`, { email: alex, data: undo });
-  assert.equal(undone.players.find(({ id }) => id === alexId).score, 0);
+  assert.equal(undone.players.find(({ id }) => id === samId).score, 0);
 });
 
 test("the private D1 batch validates requests and rolls back a failed batch", async (t) => {

@@ -23,10 +23,10 @@ After one activation for the selected game, Wear OS and the web scoreboard SHALL
 - **WHEN** a name matches both players or a phrase cannot be resolved
 - **THEN** the score stays the same and the armed client asks the organizer to try again with a distinct spoken name
 
-#### Scenario: Command interpreter suggests the wrong player
+#### Scenario: Command interpreter returns an invalid target
 
-- **WHEN** a clear scoring transcript explicitly names one player and the interpreter suggests awarding the other player a point
-- **THEN** the score change uses the player named in the transcript, including supported inflections and transliterations of the profile name
+- **WHEN** the interpreter returns an invalid response or a point for an ID outside the active game's roster
+- **THEN** the score and history stay the same
 
 #### Scenario: A short pause within a command
 

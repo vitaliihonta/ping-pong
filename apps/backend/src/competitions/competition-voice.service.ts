@@ -73,15 +73,16 @@ export class CompetitionVoiceService {
         competitionId,
         gameId,
       );
-      const { text: transcript, intent } = await this.speech.transcribe(
-        audio,
-        game.players.map(({ name }) => name),
-      );
-      if (intent === "none") return { status: "unclear", transcript } as const;
+      const {
+        text: transcript,
+        command,
+        playerId,
+      } = await this.speech.transcribe(audio, game.players);
+      if (command === "none") return { status: "unclear", transcript } as const;
 
       let action: PreparedAction;
       let label: string;
-      if (intent === "undo") {
+      if (command === "undo") {
         const targetId = game.undo;
         if (!targetId || game.historyVersion !== input.historyVersion)
           return { status: "ineligible", transcript } as const;
@@ -92,7 +93,7 @@ export class CompetitionVoiceService {
         };
         label = "Undo point";
       } else {
-        const player = game.players[intent === "player1" ? 0 : 1];
+        const player = game.players.find(({ id }) => id === playerId);
         if (!game.canScore || !player)
           return { status: "ineligible", transcript } as const;
         action = { kind: "point", playerId: player.id };

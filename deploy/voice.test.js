@@ -65,43 +65,57 @@ test("browser clip segmentation calibrates to steady room noise and keeps listen
   assert.ok(audio.byteLength <= 192044);
 });
 
-test("the speech gateway auto-detects language and interprets commands using only roster names", async () => {
+test("Gemma receives the transcript and roster and returns a command with an explicit player ID", async () => {
   const clip = Buffer.from(
     "524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000",
     "hex",
   );
-  const players = ["Anna", "Petr"];
-  const request = (names = players, audio = clip) =>
+  const players = [
+    { id: randomUUID(), name: "V" },
+    { id: randomUUID(), name: "Zorusia" },
+  ];
+  const request = (roster = players, audio = clip) =>
     new Request(`http://${speechHostname}/transcribe`, {
       method: "POST",
       body: audio,
       headers: {
         "Content-Type": "audio/wav",
-        "X-Voice-Players": encodeURIComponent(JSON.stringify(names)),
+        "X-Voice-Players": encodeURIComponent(JSON.stringify(roster)),
       },
     });
-  let transcript = "Bod pro Petra, prosím";
-  let label = "B";
-  let inferences = 0;
+  let transcript = "Бал для Зорусі";
+  let interpretation = { command: "point", playerId: players[1].id };
+  let transcripts = 0;
   let interpretations = 0;
   const ai = {
     async run(model, input) {
       if (model === "@cf/openai/whisper-large-v3-turbo") {
-        inferences++;
+        transcripts++;
         assert.equal(input.language, undefined);
-        assert.equal(input.initial_prompt, "Anna, Petr");
+        assert.equal(input.initial_prompt, "V, Zorusia");
         assert.equal(input.audio, clip.toString("base64"));
         return { text: transcript };
       }
       interpretations++;
       assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
       assert.deepEqual(JSON.parse(input.messages[1].content), {
-        playerA: "Anna",
-        playerB: "Petr",
+        players,
         transcript,
       });
       assert.match(input.messages[0].content, /English, Ukrainian, or Czech/);
-      return { choices: [{ message: { content: label } }] };
+      assert.deepEqual(input.response_format, { type: "json_object" });
+      return {
+        choices: [
+          {
+            message: {
+              content:
+                typeof interpretation === "string"
+                  ? interpretation
+                  : JSON.stringify(interpretation),
+            },
+          },
+        ],
+      };
     },
   };
   assert.equal(
@@ -112,45 +126,45 @@ test("the speech gateway auto-detects language and interprets commands using onl
     (await fetchSpeech(request(players, Buffer.alloc(192045)), ai)).status,
     400,
   );
-  assert.equal((await fetchSpeech(request(["Anna"]), ai)).status, 400);
-  assert.equal(inferences, 0);
+  assert.equal((await fetchSpeech(request([players[0]]), ai)).status, 400);
+  assert.equal(
+    (await fetchSpeech(request([players[0], players[0]]), ai)).status,
+    400,
+  );
+  assert.equal(transcripts, 0);
   assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
     text: transcript,
-    intent: "player2",
+    command: "point",
+    playerId: players[1].id,
   });
   assert.equal(interpretations, 1);
-  for (const word of ["Canceled.", "Скасовано!", "Zrušeno."]) {
-    transcript = word;
-    assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
-      text: word,
-      intent: "undo",
-    });
-  }
-  for (const phrase of [
-    "Anna",
-    ".4 V",
-    "redo point",
-    "поверни бал",
-    "Obnov bod.",
+
+  transcript = "Скасовано!";
+  interpretation = { command: "undo", playerId: null };
+  assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
+    text: transcript,
+    command: "undo",
+    playerId: null,
+  });
+  assert.equal(interpretations, 2);
+
+  for (const invalid of [
+    { command: "point", playerId: randomUUID() },
+    { command: "point", playerId: "Zorusia" },
+    { command: "point", playerId: null },
+    { command: "redo", playerId: null },
+    { command: "undo", playerId: players[0].id },
+    { command: "point", playerId: players[1].id, score: 2 },
+    "A",
+    '{"command":"point",',
   ]) {
-    transcript = phrase;
+    interpretation = invalid;
     assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
-      text: phrase,
-      intent: "none",
+      text: transcript,
+      command: "none",
+      playerId: null,
     });
   }
-  assert.equal(interpretations, 1);
-  transcript = "Could you take back the last point?";
-  label = "U";
-  assert.equal(
-    (await (await fetchSpeech(request(), ai)).json()).intent,
-    "undo",
-  );
-  label = "redo";
-  assert.equal(
-    (await (await fetchSpeech(request(), ai)).json()).intent,
-    "none",
-  );
   assert.equal(
     (
       await fetchSpeech(request(), {
@@ -170,7 +184,7 @@ test("voice preparation keeps preview read-only and binds matched commands to th
   const playerId = randomUUID();
   const applicationSession = randomUUID();
   const saved = new Map();
-  let transcript = { text: "Point for Vitali", intent: "player1" };
+  let transcript = { text: "Point for Vitali", command: "point", playerId };
   let historyVersion = 2;
   let inferences = 0;
   const scope = { actorId, competitionId, gameId, applicationSession };
@@ -223,20 +237,32 @@ test("voice preparation keeps preview read-only and binds matched commands to th
     { status: 403 },
   );
   assert.equal(inferences, 1);
-  transcript = { text: ".4 V", intent: "none" };
+  transcript = { text: ".4 V", command: "none", playerId: null };
   assert.equal(
     (await service.prepare(scope, { ...input, preview: false }, fakeClip))
       .status,
     "unclear",
   );
-  transcript = { text: "Canceled", intent: "undo" };
+  transcript = { text: "Canceled", command: "undo", playerId: null };
   historyVersion++;
   assert.equal(
     (await service.prepare(scope, { ...input, preview: false }, fakeClip))
       .status,
     "ineligible",
   );
-  transcript = { text: "Vitali one", intent: "player1" };
+  transcript = {
+    text: "One point for someone else",
+    command: "point",
+    playerId: randomUUID(),
+  };
+  assert.equal(
+    (await service.prepare(scope, { ...input, preview: false }, fakeClip))
+      .status,
+    "ineligible",
+  );
+  assert.throws(() => service.save(scope, input), { status: 409 });
+
+  transcript = { text: "Vitali one", command: "point", playerId };
   assert.equal(
     (await service.prepare(scope, { ...input, preview: false }, fakeClip))
       .status,
@@ -248,43 +274,4 @@ test("voice preparation keeps preview read-only and binds matched commands to th
   );
   assert.deepEqual(service.save(scope, input), service.save(scope, input));
   assert.equal(saved.size, 1);
-});
-
-test("the game credits Zorusia when the transcript names her and the model returns the organizer's slot", async () => {
-  const clip = Buffer.from(
-    "524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000",
-    "hex",
-  );
-  async function replay(text, players = ["V", "Zorusia"], label = "A") {
-    const request = new Request(`http://${speechHostname}/transcribe`, {
-      method: "POST",
-      body: clip,
-      headers: {
-        "Content-Type": "audio/wav",
-        "X-Voice-Players": encodeURIComponent(JSON.stringify(players)),
-      },
-    });
-    const speech = await fetchSpeech(request, {
-      async run(model) {
-        return model === "@cf/openai/whisper-large-v3-turbo"
-          ? { text }
-          : { choices: [{ message: { content: label } }] };
-      },
-    });
-    return (await speech.json()).intent;
-  }
-  assert.equal(await replay("Бал для Зорусі"), "player2");
-  assert.equal(await replay("Point for Zorusia"), "player2");
-  assert.equal(await replay("Зорусю, один бал"), "player2");
-  assert.equal(await replay("Bod v zápase pro Zorusia"), "player2");
-  assert.equal(
-    await replay("Бал для Зорусі", ["Zorusia", "V"], "B"),
-    "player1",
-  );
-  assert.equal(await replay("Point for V", ["V", "Zorusia"], "B"), "player1");
-  assert.equal(await replay("Бал для неї"), "none");
-  assert.equal(await replay("Зоруся"), "none");
-  assert.equal(await replay("Zorusia just arrived"), "none");
-  assert.equal(await replay("Point for someone else"), "none");
-  assert.equal(await replay("Point for V and point for Zorusia"), "none");
 });
