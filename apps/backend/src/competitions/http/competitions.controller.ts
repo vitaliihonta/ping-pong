@@ -17,6 +17,7 @@ import { CompetitionsService } from "../competitions.service.ts";
 // biome-ignore lint/style/useImportType: Nest needs the DTOs at runtime for validation metadata.
 import {
   AwardPoint,
+  CorrectGame,
   NewCompetition,
   NewCompetitionGame,
 } from "./competition.dto.ts";
@@ -55,8 +56,8 @@ export class CompetitionsController {
     @Headers(identityHeader) identity: string | undefined,
     @Param("id") id: string,
   ) {
-    await this.players.require(identity);
-    return this.competitions.detail(id);
+    const actor = await this.players.require(identity);
+    return this.competitions.detail(id, actor.id);
   }
 
   @Post()
@@ -112,6 +113,40 @@ export class CompetitionsController {
       response,
       id,
       await this.competitions.awardPoint(actor.id, id, gameId, input),
+    );
+  }
+
+  @Post(":id/games/:gameId/undo")
+  @HttpCode(200)
+  async undo(
+    @Headers(identityHeader) identity: string | undefined,
+    @Param("id") id: string,
+    @Param("gameId") gameId: string,
+    @Body() input: CorrectGame,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const actor = await this.players.require(identity);
+    return replyWithRevision(
+      response,
+      id,
+      await this.competitions.correct(actor.id, id, gameId, "undo", input),
+    );
+  }
+
+  @Post(":id/games/:gameId/redo")
+  @HttpCode(200)
+  async redo(
+    @Headers(identityHeader) identity: string | undefined,
+    @Param("id") id: string,
+    @Param("gameId") gameId: string,
+    @Body() input: CorrectGame,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const actor = await this.players.require(identity);
+    return replyWithRevision(
+      response,
+      id,
+      await this.competitions.correct(actor.id, id, gameId, "redo", input),
     );
   }
 

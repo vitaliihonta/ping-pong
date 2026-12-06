@@ -14,8 +14,6 @@ A roster member who starts a game needs authority to score it and start its rema
 
 ### New Capabilities
 
-
-
 ### Modified Capabilities
 
 - `competitions` updates game setup, scoring and rematch eligibility.

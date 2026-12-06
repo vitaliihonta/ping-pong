@@ -3,6 +3,13 @@ import { Inject, Injectable } from "@nestjs/common";
 import { sql } from "kysely";
 import { Database } from "../../infrastructure/database/database.ts";
 import { queries } from "../../infrastructure/database/schema.ts";
+import {
+  type CorrectionOperation,
+  gameHistoryColumns,
+  historyQueries,
+  historyWrites,
+  type PointOperation,
+} from "./game-history.queries.ts";
 
 type CompetitionRow = {
   id: string;
@@ -40,6 +47,16 @@ export type CompetitionGameRow = {
   ended_at: string | null;
 };
 
+export type CompetitionGameHistoryRow = CompetitionGameRow & {
+  history_version: number;
+  corrections_locked: 0 | 1;
+};
+
+export type GameProjection = Pick<
+  CompetitionGameRow,
+  "first_score" | "second_score" | "status" | "winner_id" | "ended_at"
+>;
+
 const competitionView = sql`
   SELECT s.*, p.display_name AS organizer_name, p.avatar_key AS organizer_avatar_key
   FROM competitions AS s JOIN players AS p ON p.id = s.organizer_id`;
@@ -60,10 +77,17 @@ const competitionQueries = {
     SELECT revision FROM competitions WHERE id = ${id}`,
   roster: (id: string) =>
     sql<RosterRow>`${rosterView} WHERE r.competition_id = ${id} ${rosterOrder}`,
-  games: (id: string) => sql<CompetitionGameRow>`
-    SELECT * FROM competition_games WHERE competition_id = ${id} ORDER BY created_at, id`,
+  games: (id: string) => sql<CompetitionGameHistoryRow>`
+    SELECT g.*, ${gameHistoryColumns} FROM competition_games AS g
+    WHERE g.competition_id = ${id} ORDER BY g.created_at, g.id`,
   game: (competitionId: string, gameId: string) => sql<CompetitionGameRow>`
     SELECT * FROM competition_games WHERE competition_id = ${competitionId} AND id = ${gameId}`,
+  gameWithHistory: (
+    competitionId: string,
+    gameId: string,
+  ) => sql<CompetitionGameHistoryRow>`
+    SELECT g.*, ${gameHistoryColumns} FROM competition_games AS g
+    WHERE g.competition_id = ${competitionId} AND g.id = ${gameId}`,
   create: (
     id: string,
     name: string,
@@ -146,31 +170,13 @@ const orderedWrites = {
     SELECT ${randomUUID()}, id, second_player_id, created_at
     FROM competition_games WHERE id = ${gameId} AND rematch_of_id IS NULL
       AND second_player_id <> creator_id`,
-  addPointAction: (point: {
-    competitionId: string;
-    gameId: string;
-    playerId: string;
-    actionId: string;
-    creatorId: string;
-  }) => sql`
-    INSERT INTO competition_point_actions (game_id, action_id, player_id)
-    SELECT g.id, ${point.actionId}, ${point.playerId}
-    FROM competition_games AS g JOIN competitions AS s ON s.id = g.competition_id
-    WHERE g.id = ${point.gameId} AND g.competition_id = ${point.competitionId}
-      AND g.creator_id = ${point.creatorId} AND s.ended_at IS NULL
-      AND g.status = 'in_progress' AND ${point.playerId} IN (g.first_player_id, g.second_player_id)
-    ON CONFLICT (game_id, action_id) DO NOTHING`,
-  // Run immediately after addPointAction in the same batch. Only a new
-  // action may increment the score, even when two identical requests race.
-  applyPoint: (
-    gameId: string,
-    playerId: string,
-    endedAt = new Date().toISOString(),
-  ) => sql`
+  // The command insert is adjacent to the projection update so only a new
+  // command may increment the score, even when identical requests race.
+  applyPoint: (point: PointOperation) => sql<{ id: string }>`
     WITH scores AS (
-      SELECT target, first_score + (first_player_id = ${playerId}) AS first,
-             second_score + (second_player_id = ${playerId}) AS second
-      FROM competition_games WHERE id = ${gameId}
+      SELECT target, first_score + (first_player_id = ${point.playerId}) AS first,
+             second_score + (second_player_id = ${point.playerId}) AS second
+      FROM competition_games WHERE id = ${point.gameId}
     ), outcome AS (
       SELECT first, second, max(first, second) >= target AND abs(first - second) >= 2 AS won
       FROM scores
@@ -178,22 +184,29 @@ const orderedWrites = {
     UPDATE competition_games
     SET first_score = outcome.first, second_score = outcome.second,
         status = CASE WHEN outcome.won THEN 'finished' ELSE 'in_progress' END,
-        winner_id = CASE WHEN outcome.won THEN ${playerId} END,
-        ended_at = CASE WHEN outcome.won THEN ${endedAt} END
+        winner_id = CASE WHEN outcome.won THEN ${point.playerId} END,
+        ended_at = CASE WHEN outcome.won THEN ${point.occurredAt} END
     FROM outcome
-    WHERE id = ${gameId} AND changes() = 1`,
-  pointChanged: () => sql<{ changed: number }>`SELECT changes() AS changed`,
-  pointAction: (gameId: string, actionId: string) => sql<{ player_id: string }>`
-    SELECT player_id FROM competition_point_actions WHERE game_id = ${gameId} AND action_id = ${actionId}`,
+    WHERE id = ${point.gameId} AND changes() = 1
+    RETURNING id`,
   end: (id: string, organizerId: string, endedAt: string) => sql`
     UPDATE competitions SET ended_at = ${endedAt}
     WHERE id = ${id} AND organizer_id = ${organizerId} AND ended_at IS NULL
     RETURNING id`,
-  // Only the transaction that ends the competition can abandon its active games.
-  abandonGames: (id: string) => sql`
-    UPDATE competition_games SET status = 'abandoned',
-      ended_at = (SELECT ended_at FROM competitions WHERE id = ${id})
-    WHERE competition_id = ${id} AND status = 'in_progress' AND changes() = 1`,
+  abandonGames: (id: string, actionId: string, endedAt: string) => sql`
+    UPDATE competition_games SET status = 'abandoned', ended_at = ${endedAt}
+    WHERE competition_id = ${id} AND EXISTS (
+      SELECT 1 FROM game_commands
+      WHERE game_id = competition_games.id AND command_id = ${actionId} AND kind = 'end_competition'
+    )`,
+  applyCorrection: (gameId: string, projection: GameProjection) => sql<{
+    id: string;
+  }>`
+    UPDATE competition_games SET first_score = ${projection.first_score},
+      second_score = ${projection.second_score}, status = ${projection.status},
+      winner_id = ${projection.winner_id}, ended_at = ${projection.ended_at}
+    WHERE id = ${gameId} AND changes() = 1
+    RETURNING id`,
 };
 
 export type { CompetitionRow, RosterRow };
@@ -209,13 +222,14 @@ export class CompetitionsDao {
     return competition;
   }
 
-  async detail(id: string) {
-    const [[competition], roster, games] = await this.database.batch([
+  async detail(id: string, viewerId: string | null) {
+    const [[competition], roster, games, commands] = await this.database.batch([
       competitionQueries.find(id).compile(queries),
       competitionQueries.roster(id).compile(queries),
       competitionQueries.games(id).compile(queries),
+      historyQueries.corrections(id, viewerId).compile(queries),
     ]);
-    return { competition, roster, games };
+    return { competition, roster, games, commands };
   }
 
   async list() {
@@ -260,10 +274,29 @@ export class CompetitionsDao {
   }
 
   async createGame(input: Parameters<typeof competitionQueries.createGame>[0]) {
-    const [[game], , [version]] = await this.database.batch([
+    const operation = {
+      gameId: input.id,
+      actionId: input.id,
+      actorId: input.creatorId,
+      occurredAt: input.createdAt,
+    };
+    const source = input.rematchOfId
+      ? { ...operation, gameId: input.rematchOfId }
+      : null;
+    const [[game], , , , [version]] = await this.database.batch([
       competitionQueries.createGame(input).compile(queries),
       orderedWrites.inviteGamePlayers(input.id).compile(queries),
+      historyWrites
+        .create(operation, source ? "rematch" : "create")
+        .compile(queries),
+      historyWrites.created(operation).compile(queries),
       competitionQueries.revision(input.competitionId).compile(queries),
+      ...(source
+        ? [
+            historyWrites.startRematch(source, input.id).compile(queries),
+            historyWrites.rematchStarted(source, input.id).compile(queries),
+          ]
+        : []),
     ]);
     return { game, revision: version?.revision };
   }
@@ -274,25 +307,33 @@ export class CompetitionsDao {
     organizerId: string,
     endedAt: string,
   ) {
-    const [[abandoned], [current], [version]] = await this.database.batch([
+    const operation = {
+      gameId,
+      actionId: randomUUID(),
+      actorId: organizerId,
+      occurredAt: endedAt,
+    };
+    const [[abandoned], , , [current], [version]] = await this.database.batch([
       competitionQueries
         .abandonGame(id, gameId, organizerId, endedAt)
         .compile(queries),
+      historyWrites.abandon(operation).compile(queries),
+      historyWrites.abandoned(operation).compile(queries),
       competitionQueries.game(id, gameId).compile(queries),
       competitionQueries.revision(id).compile(queries),
     ]);
     return { abandoned, current, revision: version?.revision };
   }
 
-  async recordPoint(point: Parameters<typeof orderedWrites.addPointAction>[0]) {
-    const [, , [effect], [action], [updated], [version]] =
+  async recordPoint(input: Omit<PointOperation, "occurredAt">) {
+    const point = { ...input, occurredAt: new Date().toISOString() };
+    const [, [applied], , , [action], [updated], [version]] =
       await this.database.batch([
-        orderedWrites.addPointAction(point).compile(queries),
-        orderedWrites.applyPoint(point.gameId, point.playerId).compile(queries),
-        orderedWrites.pointChanged().compile(queries),
-        orderedWrites
-          .pointAction(point.gameId, point.actionId)
-          .compile(queries),
+        historyWrites.award(point).compile(queries),
+        orderedWrites.applyPoint(point).compile(queries),
+        historyWrites.pointAwarded(point).compile(queries),
+        historyWrites.finished(point).compile(queries),
+        historyQueries.command(point.gameId, point.actionId).compile(queries),
         competitionQueries
           .game(point.competitionId, point.gameId)
           .compile(queries),
@@ -301,18 +342,73 @@ export class CompetitionsDao {
     return {
       action,
       updated,
-      revision: effect?.changed ? version?.revision : undefined,
+      revision: applied ? version?.revision : undefined,
     };
   }
 
   async closeCompetition(id: string, organizerId: string) {
-    const [[closed], , [version]] = await this.database.batch([
+    const operation = {
+      actionId: randomUUID(),
+      actorId: organizerId,
+      occurredAt: new Date().toISOString(),
+    };
+    const [[closed], , , , [version]] = await this.database.batch([
+      orderedWrites.end(id, organizerId, operation.occurredAt).compile(queries),
+      historyWrites.endCompetition(id, operation).compile(queries),
       orderedWrites
-        .end(id, organizerId, new Date().toISOString())
+        .abandonGames(id, operation.actionId, operation.occurredAt)
         .compile(queries),
-      orderedWrites.abandonGames(id).compile(queries),
+      historyWrites.competitionEnded(id, operation).compile(queries),
       competitionQueries.revision(id).compile(queries),
     ]);
     return closed ? version?.revision : undefined;
+  }
+
+  async findCorrection(operation: CorrectionOperation) {
+    const { competitionId, gameId, actorId, actionId } = operation;
+    const [[competition], [game], [action], commands] =
+      await this.database.batch([
+        competitionQueries.find(competitionId).compile(queries),
+        competitionQueries
+          .gameWithHistory(competitionId, gameId)
+          .compile(queries),
+        historyQueries.command(gameId, actionId).compile(queries),
+        historyQueries
+          .corrections(competitionId, actorId, gameId)
+          .compile(queries),
+      ]);
+    return { competition, game, action, commands };
+  }
+
+  async correctGame(
+    operation: CorrectionOperation,
+    request: string,
+    projection: GameProjection,
+    outcome: "reopened" | "finished" | "abandoned" | null,
+  ) {
+    const { competitionId, gameId, actorId, actionId } = operation;
+    const [, [applied], , , [game], [version], [action], commands] =
+      await this.database.batch([
+        historyWrites.correct(operation, request).compile(queries),
+        orderedWrites.applyCorrection(gameId, projection).compile(queries),
+        historyWrites.corrected(operation).compile(queries),
+        (outcome ? historyWrites[outcome](operation) : sql`SELECT 1`).compile(
+          queries,
+        ),
+        competitionQueries
+          .gameWithHistory(competitionId, gameId)
+          .compile(queries),
+        competitionQueries.revision(competitionId).compile(queries),
+        historyQueries.command(gameId, actionId).compile(queries),
+        historyQueries
+          .corrections(competitionId, actorId, gameId)
+          .compile(queries),
+      ]);
+    return {
+      game,
+      action,
+      commands,
+      revision: applied ? version?.revision : undefined,
+    };
   }
 }

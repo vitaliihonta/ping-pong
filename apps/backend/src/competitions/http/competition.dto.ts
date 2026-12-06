@@ -3,9 +3,12 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsString,
   IsUUID,
+  Max,
+  Min,
 } from "class-validator";
 
 export class NewCompetition {
@@ -37,4 +40,17 @@ export class AwardPoint {
 
   @IsUUID("4")
   actionId!: string;
+}
+
+export class CorrectGame {
+  @IsUUID("4")
+  actionId!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  expectedSequence!: number;
+
+  @IsUUID("4")
+  targetId!: string;
 }
