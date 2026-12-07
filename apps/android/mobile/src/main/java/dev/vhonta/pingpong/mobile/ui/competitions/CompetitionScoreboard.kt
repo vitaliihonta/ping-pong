@@ -143,9 +143,7 @@ internal fun CompetitionScoreboard(
             }
         }
     }
-    val totalPoints = game.scores.sumOf { it.points }
-    val reminderInterval = if (game.target == 11) 2 else 5
-    if (game.status == CompetitionGameStatus.InProgress && totalPoints > 0 && totalPoints % reminderInterval == 0L) {
+    if (game.switchHands) {
         Surface(
             color = Color(UchihaTokens.live),
             contentColor = Color(UchihaTokens.liveText),

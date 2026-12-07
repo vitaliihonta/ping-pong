@@ -26,7 +26,10 @@ internal sealed interface WatchCapture {
 
 internal class WatchAudioCapture {
     @SuppressLint("MissingPermission") // The watch requests RECORD_AUDIO before arming.
-    suspend fun listen(onCapture: suspend (WatchCapture) -> Unit): Unit = withContext(Dispatchers.IO) {
+    suspend fun listen(
+        suppressCapture: () -> Boolean,
+        onCapture: suspend (WatchCapture) -> Unit,
+    ): Unit = withContext(Dispatchers.IO) {
         val channels = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val buffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, channels, encoding)
@@ -37,7 +40,8 @@ internal class WatchAudioCapture {
             check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Could not open the watch microphone." }
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Could not start the watch microphone." }
-            val detector = WatchSpeechClips()
+            var detector = WatchSpeechClips()
+            var suppressed = false
             val frame = ShortArray(FRAME_SIZE)
             var used = 0
             while (true) {
@@ -47,8 +51,16 @@ internal class WatchAudioCapture {
                 if (read == 0) delay(10L)
                 used += read
                 if (used == frame.size) {
-                    detector.process(frame)?.let { event -> withContext(Dispatchers.Main) { onCapture(event) } }
                     used = 0
+                    if (suppressCapture()) {
+                        if (!suppressed) detector = WatchSpeechClips()
+                        suppressed = true
+                        continue
+                    }
+                    suppressed = false
+                    detector.process(frame)?.let { event ->
+                        withContext(Dispatchers.Main) { if (!suppressCapture()) onCapture(event) }
+                    }
                 }
             }
         } finally {
