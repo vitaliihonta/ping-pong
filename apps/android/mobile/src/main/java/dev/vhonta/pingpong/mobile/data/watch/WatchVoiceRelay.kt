@@ -52,8 +52,8 @@ internal class WatchVoiceRelay(private val session: SessionState) {
         ) return@relay outcome("rejected", "The voice command expired. Say it again.")
         session.authenticated { token ->
             withContext(Dispatchers.IO) { apiRequest(token, "${action.path}/save", action.saveRequest()) }
+            WatchScoreboardApiClient(token).saved(action.game, action.utteranceId)
         }
-        JSONObject().put("status", "saved").put("actionId", action.utteranceId)
     }
 
     private suspend fun signedInFor(game: WatchGame): Boolean {

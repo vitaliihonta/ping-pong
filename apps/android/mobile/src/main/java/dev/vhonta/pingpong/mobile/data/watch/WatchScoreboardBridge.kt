@@ -80,8 +80,10 @@ internal class WatchScoreboardBridge(
         return when (path) {
             "$prefix/offers" -> offers(accountId)
             "$prefix/snapshot" -> {
-                val game = decode(payload, WatchGame::read) ?: return reply("invalid")
-                if (game.accountId != accountId) reply("account_changed") else snapshot(nodeId, game)
+                val (game, actionId) = decode(payload) { data ->
+                    WatchGame.read(data) to if (data.isNull("pendingVoiceActionId")) null else data.uuid("pendingVoiceActionId")
+                } ?: return reply("invalid")
+                if (game.accountId != accountId) reply("account_changed") else snapshot(nodeId, game, actionId)
             }
             "$prefix/command" -> {
                 val command = decode(payload, WatchCommand::read) ?: return reply("invalid")
@@ -123,7 +125,19 @@ internal class WatchScoreboardBridge(
             })
     }
 
-    private suspend fun snapshot(nodeId: String, reference: WatchGame): JSONObject {
+    private suspend fun snapshot(nodeId: String, reference: WatchGame, actionId: String?): JSONObject {
+        val compact = try {
+            session.authenticated { token -> WatchScoreboardApiClient(token).load(reference, actionId) }
+        } catch (error: ApiFailure) {
+            if (error.status != 404 || error.code == "COMPETITION_GAME_NOT_FOUND" ||
+                error.code == "COMPETITION_NOT_FOUND"
+            ) throw error
+            null // Older backends do not expose the selected-game route.
+        }
+        if (compact != null) {
+            if (compact.competitionOpen) subscribe(nodeId, reference, compact.snapshot.revision)
+            return reply("ok").put("snapshot", compact.snapshot.json())
+        }
         val competition = loadCompetition(reference)
         val game = competition.viewableGame(reference) ?: return reply("missing")
         if (competition.summary.isOpen) subscribe(nodeId, reference, competition.revision)
@@ -158,25 +172,17 @@ internal class WatchScoreboardBridge(
 
     private suspend fun submit(command: WatchCommand): JSONObject {
         val reference = command.game
-        val game = loadCompetition(reference).viewableGame(reference) ?: return reply("missing")
-        if (game.creatorId != reference.accountId) return reply("rejected")
-            .put("message", "Only the game organizer can change the score.")
 
         // NestJS resolves an existing action ID before testing the current score or history.
         // Forward the original request even if its first delivery already finished or corrected the game.
-        session.authenticated { token ->
+        return session.authenticated { token ->
             when (command.kind) {
                 WatchCommandKind.Finish -> competitions.dismissGame(
                     token, reference.competitionId, reference.gameId, requireNotNull(command.expectedSequence),
                 )
-                WatchCommandKind.Point -> {
-                    if (game.scores.none { it.playerId == command.targetId }) {
-                        throw ApiFailure(400, "INVALID_SCORING_PLAYER", "Choose a player in this game.")
-                    }
-                    competitions.awardPoint(
-                        token, reference.competitionId, reference.gameId, PointAction(command.targetId, command.actionId),
-                    )
-                }
+                WatchCommandKind.Point -> competitions.awardPoint(
+                    token, reference.competitionId, reference.gameId, PointAction(command.targetId, command.actionId),
+                )
                 WatchCommandKind.Undo, WatchCommandKind.Redo -> {
                     val direction = if (command.kind == WatchCommandKind.Undo) CorrectionDirection.Undo else CorrectionDirection.Redo
                     val action = CorrectionAction(
@@ -186,8 +192,8 @@ internal class WatchScoreboardBridge(
                     competitions.correctGame(token, reference.competitionId, reference.gameId, action)
                 }
             }
+            WatchScoreboardApiClient(token).saved(reference, command.actionId)
         }
-        return reply("saved").put("actionId", command.actionId)
     }
 
     private suspend fun loadCompetition(game: WatchGame) = session.authenticated {

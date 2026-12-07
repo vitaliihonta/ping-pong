@@ -173,11 +173,19 @@ internal class WatchVoiceState(
             if (!isCurrent(current)) stopCapture(unavailable(current.game))
             return
         }
-        if (foreground?.isActive != true || isWatchLocked() || !microphoneAllowed ||
+        if (foreground?.isActive != true || isWatchLocked()) return
+        val game = scoreboard.selected ?: return
+        val pending = pendingSave(game)
+        if (pending != null) {
+            if (scoreboard.snapshot?.confirmedActionId != pending) return
+            clearPendingSave(game)
+            scoreCheck = null
+            status = "Score change confirmed."
+            onSaved()
+        }
+        if (scoreboard.voiceGame != game || !microphoneAllowed ||
             listening?.isCompleted == false || !scoreboard.canWrite
         ) return
-        val game = scoreboard.voiceGame ?: return
-        if (pendingSave(game) != null) return
         val preview = previewGame == game
         if (!preview && !enabled(game)) return
         if (recoverAfterRead?.let { (failedGame, reads) ->
@@ -280,11 +288,11 @@ internal class WatchVoiceState(
                     saving = true
                     status = "Saving score change…"
                     val saved = phone.save(current.phoneId, scope)
-                    scoreboard.refreshVoiceScore()
                     if (!isCurrent(current)) return
                     when {
                         saved.optString("status") == "saved" && saved.optString("actionId") == utterance -> {
                             clearPendingSave(current.game)
+                            scoreboard.refreshVoiceScore(saved.savedWatchSnapshot())
                             onSaved()
                             "${reply.optString("label")} · Saved"
                         }

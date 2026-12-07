@@ -27,17 +27,19 @@ import dev.vhonta.pingpong.wear.ui.theme.UchihaTheme
 
 class MainActivity : ComponentActivity() {
     private val speech by lazy { WatchSpeechCue(applicationContext, ::vibrateSwitchHands) }
+    private val voicePreferences by lazy { WatchVoicePreferences(applicationContext) }
     private val scoreboard by lazy {
         WatchScoreboardState(
             lifecycleScope, ScoreboardPhoneClient(applicationContext), InvitationPhoneClient(applicationContext),
             PendingWatchCommandStore(applicationContext),
             announceSwitchHands = speech::switchHands, stopSwitchHands = speech::stop,
+            pendingVoiceActionId = voicePreferences::pendingSave,
         )
     }
     private val voice by lazy {
         val keyguard = getSystemService(KeyguardManager::class.java)
         WatchVoiceState(lifecycleScope, scoreboard, WatchAudioCapture(), WatchVoicePhoneClient(applicationContext),
-            preferences = WatchVoicePreferences(applicationContext),
+            preferences = voicePreferences,
             isWatchLocked = { keyguard?.isDeviceLocked == true },
             hasMicrophonePermission = { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
             suppressCapture = { speech.suppressCapture }, onSaved = ::confirmVoiceScore,
