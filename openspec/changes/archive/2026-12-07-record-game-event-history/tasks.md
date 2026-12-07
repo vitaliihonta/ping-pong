@@ -12,4 +12,4 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Rehearse the documented cutover in staging with the Worker already stopped. Resume with the event-writing release, verify event 1 records creation at 0–0, then use two authenticated client sessions to score, undo, redo and start a rematch. Check both snapshots, the corrected rally sequence and the immutable source result. Run npm run check.
+- [x] 3.1 Rehearse the documented cutover in staging with the Worker already stopped. Resume with the event-writing release, verify event 1 records creation at 0–0, then use two authenticated client sessions to score, undo, redo and start a rematch. Check both snapshots, the corrected rally sequence and the immutable source result. Run npm run check.

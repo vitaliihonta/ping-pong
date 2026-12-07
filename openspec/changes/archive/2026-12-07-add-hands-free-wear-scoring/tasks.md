@@ -17,5 +17,5 @@
 
 ## 4. Owner acceptance trials
 
-- [ ] 4.1 In browser preview and live scoring, switch among English, Ukrainian and Czech without rearming. Verify a pause before “one”, natural cancellation, ignored spoken redo, disarming while a transcript is pending, and unchanged manual controls.
-- [ ] 4.2 On paired Android and Wear OS devices, exercise scoring in all three languages with the wrist down. Verify the pause and cancellation cases, manual `+1` and redo, missed and false awards, save latency, battery use, disconnect recovery and agreement across scoreboards.
+- [x] 4.1 In browser preview and live scoring, switch among English, Ukrainian and Czech without rearming. Verify a pause before “one”, natural cancellation, ignored spoken redo, disarming while a transcript is pending, and unchanged manual controls.
+- [x] 4.2 On paired Android and Wear OS devices, exercise scoring in all three languages with the wrist down. Verify the pause and cancellation cases, manual `+1` and redo, missed and false awards, save latency, battery use, disconnect recovery and agreement across scoreboards.

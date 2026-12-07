@@ -1,0 +1,64 @@
+# game-history Specification
+
+## Purpose
+
+Preserve how a game unfolded and let the organizer correct its recorded outcome across devices.
+
+## Requirements
+
+### Requirement: Replay game history
+
+The system SHALL retain an ordered, append-only record of committed game creation, points, finishing, abandonment, reopening, corrections and rematch links, with event identity, actor or cause, server time and game sequence. Analytics SHALL be able to reconstruct the saved score and effective rally order.
+
+#### Scenario: Rematch or competition closure
+
+- **WHEN** a rematch starts or competition closure abandons active games
+- **THEN** the affected histories identify the linked game or closure and preserve the score and outcome
+
+#### Scenario: One-time competition reset
+
+- **WHEN** the event-history cutover migration completes
+- **THEN** all pre-cutover competitions, games, roster entries, invitations and point actions are cleared, and player profiles and friendship records are preserved exactly
+
+#### Scenario: First event of a new game
+
+- **WHEN** a game or rematch is created after cutover
+- **THEN** its first event records creation at 0–0 with its players, organizer and target so replay begins at the first rally
+
+### Requirement: Correct the latest eligible game action
+
+Only the game organizer SHALL be able to undo and redo points or explicit abandonment while the competition is open and the game has no saved rematch. Corrections SHALL identify their target and preserve prior events. A fresh action after undo SHALL clear redo eligibility.
+
+#### Scenario: Correct a winning point
+
+- **WHEN** the organizer undoes the last point at 11–9
+- **THEN** the game reopens at 10–9, clears the winner and resumes elapsed time from original creation; redoing restores the winning result
+
+#### Scenario: Undo explicit abandonment
+
+- **WHEN** the organizer undoes abandonment
+- **THEN** the saved score resumes in progress and redo can restore the abandonment
+
+#### Scenario: Analytics after correction
+
+- **WHEN** a mistaken winning point is undone and the other player scores
+- **THEN** the audit includes all three actions and the rally sequence counts only the effective point
+
+#### Scenario: Locked history
+
+- **WHEN** a rematch has been saved or the competition has ended
+- **THEN** all new corrections are rejected and saved outcomes are preserved
+
+### Requirement: Reconcile concurrent actions
+
+The system SHALL apply corrections atomically against the expected game history and deduplicate retries using the original action identity.
+
+#### Scenario: Concurrent change
+
+- **WHEN** another device advances history before the correction commits
+- **THEN** the stale correction is rejected and the client can retrieve current eligibility
+
+#### Scenario: Duplicate delivery
+
+- **WHEN** the same accepted action and payload arrive again
+- **THEN** the server reports the previous success without appending another event or scoring again
