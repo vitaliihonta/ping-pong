@@ -18,6 +18,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+internal enum class VoiceActivity(val description: String) {
+    Listening("Listening for a command"),
+    Recording("Recording a command"),
+    Waiting("Waiting for a response"),
+}
+
 internal class WatchVoiceState(
     private val scope: CoroutineScope,
     private val scoreboard: WatchScoreboardState,
@@ -34,12 +40,15 @@ internal class WatchVoiceState(
         val id = UUID.randomUUID().toString()
         var historyVersion = 0L
         var request: Job? = null
+        var captureActivity by mutableStateOf<VoiceActivity?>(null)
+        var waiting by mutableStateOf(false)
     }
 
     private var session by mutableStateOf<Session?>(null)
     private var listening: Job? = null
     val active get() = session != null
     val preview get() = session?.preview == true
+    val activity get() = session?.let { if (it.waiting) VoiceActivity.Waiting else it.captureActivity }
     var status by mutableStateOf<String?>(null)
         private set
     var lastHeard by mutableStateOf<String?>(null)
@@ -100,19 +109,34 @@ internal class WatchVoiceState(
 
     private fun onCapture(current: Session, event: WatchCapture) {
         when (event) {
-            WatchCapture.Ready -> status = "Listening…"
+            WatchCapture.Ready -> {
+                current.captureActivity = VoiceActivity.Listening
+                status = "Listening…"
+            }
             WatchCapture.Speech -> {
+                current.captureActivity = VoiceActivity.Recording
                 current.historyVersion = scoreboard.snapshot?.historyVersion ?: 0L
                 if (current.request?.isActive != true) status = "Speech detected…"
             }
-            WatchCapture.Discarded -> if (current.request?.isActive != true) status = "Say one short command at a time."
+            WatchCapture.Discarded -> {
+                current.captureActivity = VoiceActivity.Listening
+                if (current.request?.isActive != true) status = "Say one short command at a time."
+            }
             is WatchCapture.Clip -> {
+                current.captureActivity = VoiceActivity.Listening
                 if (current.request?.isActive == true) {
                     status = "Still processing. Try the command again."
                     return
                 }
                 val version = current.historyVersion
-                current.request = scope.launch { process(current, version, event.wav) }
+                current.waiting = true
+                current.request = scope.launch {
+                    try {
+                        process(current, version, event.wav)
+                    } finally {
+                        current.waiting = false
+                    }
+                }
             }
         }
     }
