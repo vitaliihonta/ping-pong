@@ -49,6 +49,11 @@ function gameView(game: CompetitionGameHistoryRow) {
     rematchOfId: game.rematch_of_id,
     createdRevision: game.created_revision,
     historyVersion: game.history_version,
+    ...(game.status === "finished" &&
+      game.dismissed_history_version === game.history_version &&
+      game.dismissal_revision !== null && {
+        dismissalRevision: game.dismissal_revision,
+      }),
     endedAt: game.ended_at,
     target: game.target,
     status: game.status,
@@ -327,6 +332,35 @@ export class CompetitionsService {
       throw apiError(409, "COMPETITION_ENDED", "The competition has ended.");
     }
     return { body: gameView(game), revision };
+  }
+
+  async dismissGame(
+    organizerId: string,
+    competitionId: string,
+    gameId: string,
+    expectedHistoryVersion: number,
+  ) {
+    const result = await this.dao.dismissGame(
+      competitionId,
+      gameId,
+      organizerId,
+      expectedHistoryVersion,
+    );
+    requireCompetition(result.competition);
+    const game = requireGame(result.game);
+    requireGameOrganizer(game, organizerId);
+    const saved = gameView(game);
+    if (
+      saved.historyVersion !== expectedHistoryVersion ||
+      saved.dismissalRevision === undefined
+    ) {
+      throw apiError(
+        409,
+        "FINISH_UNAVAILABLE",
+        "Refresh the game before finishing it.",
+      );
+    }
+    return { body: saved, revision: result.revision };
   }
 
   async awardPoint(

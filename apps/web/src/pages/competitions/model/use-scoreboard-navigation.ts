@@ -5,10 +5,11 @@ import {
   type Competition,
   type CompetitionGame,
   competitionGameHref,
+  competitionHref,
   refreshCompetition,
 } from "@/entities/competition";
 
-export function useFollowRematch(
+export function useScoreboardNavigation(
   competition: Competition,
   game: CompetitionGame,
   playerId: string,
@@ -62,6 +63,21 @@ export function useFollowRematch(
     if (rematch) {
       followed.current = true;
       navigate(competitionGameHref(competitionId, rematch.id));
+    } else if (
+      game.dismissalRevision !== undefined &&
+      game.dismissalRevision > baseline &&
+      game.dismissalRevision <= revision
+    ) {
+      followed.current = true;
+      navigate(competitionHref(competitionId), { replace: true });
     }
-  }, [baseline, canFollow, competition, competitionId, game.id, navigate]);
+  }, [
+    baseline,
+    canFollow,
+    competition,
+    competitionId,
+    game.id,
+    game.dismissalRevision,
+    navigate,
+  ]);
 }

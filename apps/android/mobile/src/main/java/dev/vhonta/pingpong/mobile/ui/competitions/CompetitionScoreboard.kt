@@ -195,6 +195,11 @@ internal fun CompetitionScoreboard(
             }
         }
         if (game.status == CompetitionGameStatus.Finished) {
+            if (state.canFinish(game)) {
+                Button(onClick = { state.finishGame(game) }, enabled = !state.busy && pendingCorrection == null) {
+                    Text("Finish")
+                }
+            }
             OutlinedButton(onClick = state::backToCompetition, enabled = !state.busy) {
                 Text("Exit Game")
             }

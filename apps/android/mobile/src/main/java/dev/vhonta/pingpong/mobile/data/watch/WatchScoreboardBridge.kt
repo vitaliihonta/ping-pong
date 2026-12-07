@@ -11,6 +11,7 @@ import dev.vhonta.pingpong.mobile.data.competitions.CorrectionAction
 import dev.vhonta.pingpong.mobile.data.competitions.CorrectionDirection
 import dev.vhonta.pingpong.mobile.data.competitions.CorrectionTarget
 import dev.vhonta.pingpong.mobile.data.competitions.PointAction
+import dev.vhonta.pingpong.mobile.data.competitions.canFinish
 import dev.vhonta.pingpong.mobile.data.invitations.GameInvitation
 import dev.vhonta.pingpong.mobile.data.invitations.GameInvitationRepository
 import dev.vhonta.pingpong.mobile.data.network.ApiFailure
@@ -149,6 +150,7 @@ internal class WatchScoreboardBridge(
             organizer && competition.summary.isOpen && game.status == CompetitionGameStatus.InProgress,
             game.historyVersion, history?.undo?.let { WatchCorrection(it.targetId, it.label) },
             history?.redo?.let { WatchCorrection(it.targetId, it.label) },
+            game.dismissalRevision, competition.canFinish(game, reference.accountId),
         )
         return reply("ok").put("snapshot", view.json())
     }
@@ -163,6 +165,9 @@ internal class WatchScoreboardBridge(
         // Forward the original request even if its first delivery already finished or corrected the game.
         session.authenticated { token ->
             when (command.kind) {
+                WatchCommandKind.Finish -> competitions.dismissGame(
+                    token, reference.competitionId, reference.gameId, requireNotNull(command.expectedSequence),
+                )
                 WatchCommandKind.Point -> {
                     if (game.scores.none { it.playerId == command.targetId }) {
                         throw ApiFailure(400, "INVALID_SCORING_PLAYER", "Choose a player in this game.")

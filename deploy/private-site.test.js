@@ -280,4 +280,13 @@ test("only successful private mutation responses can publish revisions", async (
   await send(`/api/competitions/${id}/end/`);
   await Promise.all(background);
   assert.deepEqual(published, [3, 4]);
+
+  metadata = "5";
+  const gameId = "a0e06cbf-b605-4239-8a7b-8a6946bcaae6";
+  const dismissal = await send(
+    `/api/competitions/${id}/games/${gameId}/dismiss`,
+  );
+  assert.equal(dismissal.status, 200);
+  await Promise.all(background);
+  assert.deepEqual(published, [3, 4, 5]);
 });

@@ -52,6 +52,7 @@ internal class WatchScoreboardState(
     private var rejectedCorrection by mutableStateOf<Pair<WatchGame, Long>?>(null)
     private var reconcile = pending != null
     private var generation = 0
+    private var viewRevision: Long? = null
     private var poll: Job? = null
     private var action: Job? = null
     private var stopListening: (() -> Unit)? = null
@@ -108,6 +109,7 @@ internal class WatchScoreboardState(
         generation++
         selected = game
         snapshot = null
+        viewRevision = null
         feedback = null
         connection = "Loading game…"
         refresh.trySend(Unit)
@@ -118,6 +120,7 @@ internal class WatchScoreboardState(
         generation++
         selected = null
         snapshot = null
+        viewRevision = null
         created = null
         invitation = null
         feedback = null
@@ -161,6 +164,12 @@ internal class WatchScoreboardState(
             "ok" -> {
                 val saved = WatchSnapshot.read(reply.getJSONObject("snapshot"))
                 if (saved.game != game || saved.revision < (snapshot?.revision ?: 0L)) return
+                val baseline = viewRevision ?: saved.revision.also { viewRevision = it }
+                if (saved.dismissalRevision?.let { it > baseline && it <= saved.revision } == true) {
+                    if (pending?.command?.kind == WatchCommandKind.Finish && pendingGame == game) clearPending()
+                    showOffers()
+                    return
+                }
                 snapshot = saved
                 connection = null
                 val unconfirmed = pending
@@ -245,12 +254,18 @@ internal class WatchScoreboardState(
         submit(displayed, kind, target.targetId, version)
     }
 
+    fun finish(displayed: WatchSnapshot) {
+        val version = displayed.historyVersion ?: return
+        if (displayed != snapshot || !displayed.canFinish) return
+        submit(displayed, WatchCommandKind.Finish, displayed.game.gameId, version)
+    }
+
     fun correctionTarget(displayed: WatchSnapshot, kind: WatchCommandKind) =
         if (rejectedCorrection == (displayed.game to displayed.historyVersion)) null
         else when (kind) {
             WatchCommandKind.Undo -> displayed.undo
             WatchCommandKind.Redo -> displayed.redo
-            WatchCommandKind.Point -> null
+            WatchCommandKind.Point, WatchCommandKind.Finish -> null
         }
 
     private fun submit(displayed: WatchSnapshot, kind: WatchCommandKind, targetId: String, version: Long? = null) {
@@ -259,7 +274,7 @@ internal class WatchScoreboardState(
         val command = WatchCommand(displayed.game, UUID.randomUUID().toString(), kind, targetId, version)
         val unconfirmed = PendingWatchCommand(device, command)
         if (!commandStore.save(unconfirmed)) {
-            feedback = "Could not save the score action. Try again."
+            feedback = "Could not save the game action. Try again."
             return
         }
         pending = unconfirmed
@@ -328,7 +343,7 @@ internal class WatchScoreboardState(
 
     private fun uncertain(automatic: Boolean) {
         if (!automatic) reconcile = true
-        feedback = "Score change unconfirmed"
+        feedback = if (pending?.command?.kind == WatchCommandKind.Finish) "Finish unconfirmed" else "Score change unconfirmed"
         connection = "Checking connection…"
     }
 
@@ -345,6 +360,7 @@ internal class WatchScoreboardState(
         accountId = null
         selected = null
         snapshot = null
+        viewRevision = null
         created = null
         invitation = null
         feedback = null

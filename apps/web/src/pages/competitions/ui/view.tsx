@@ -17,6 +17,7 @@ export function CompetitionView({
   backLabel,
   compactBack = false,
   showHeaderRefresh = true,
+  refreshEnded = false,
   children,
 }: {
   viewerId: string;
@@ -24,6 +25,7 @@ export function CompetitionView({
   backLabel: string;
   compactBack?: boolean;
   showHeaderRefresh?: boolean;
+  refreshEnded?: boolean;
   children: (
     competition: Competition,
     refresh: () => void,
@@ -36,7 +38,12 @@ export function CompetitionView({
   const accessDenied =
     query.error instanceof ApiError && [401, 403].includes(query.error.status);
   const open = !accessDenied && query.data?.status === "open";
-  const connected = useCompetitionLive(id, viewerId, open);
+  const connected = useCompetitionLive(
+    id,
+    viewerId,
+    open,
+    refreshEnded && !accessDenied && query.data?.status === "ended",
+  );
   const refresh = () =>
     void refreshCompetition(client, id, viewerId).catch(() => undefined);
   return (

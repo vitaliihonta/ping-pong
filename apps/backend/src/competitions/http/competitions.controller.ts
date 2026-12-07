@@ -18,6 +18,7 @@ import { CompetitionsService } from "../competitions.service.ts";
 import {
   AwardPoint,
   CorrectGame,
+  DismissGame,
   NewCompetition,
   NewCompetitionGame,
 } from "./competition.dto.ts";
@@ -113,6 +114,28 @@ export class CompetitionsController {
       response,
       id,
       await this.competitions.awardPoint(actor.id, id, gameId, input),
+    );
+  }
+
+  @Post(":id/games/:gameId/dismiss")
+  @HttpCode(200)
+  async dismissGame(
+    @Headers(identityHeader) identity: string | undefined,
+    @Param("id") id: string,
+    @Param("gameId") gameId: string,
+    @Body() input: DismissGame,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const actor = await this.players.require(identity);
+    return replyWithRevision(
+      response,
+      id,
+      await this.competitions.dismissGame(
+        actor.id,
+        id,
+        gameId,
+        input.expectedHistoryVersion,
+      ),
     );
   }
 

@@ -24,7 +24,7 @@ internal data class WatchGame(
     }
 }
 
-internal enum class WatchCommandKind { Point, Undo, Redo }
+internal enum class WatchCommandKind { Point, Undo, Redo, Finish }
 
 internal data class WatchCommand(
     val game: WatchGame,
@@ -75,11 +75,14 @@ internal data class WatchSnapshot(
     val historyVersion: Long?,
     val undo: WatchCorrection?,
     val redo: WatchCorrection?,
+    val dismissalRevision: Long? = null,
+    val canFinish: Boolean = false,
 ) {
     fun json() = JSONObject().put("game", game.json()).put("revision", revision)
         .put("players", JSONArray(players.map { it.json() })).put("result", result)
         .put("organizer", organizer).put("canScore", canScore).put("historyVersion", historyVersion)
         .put("undo", undo?.json()).put("redo", redo?.json())
+        .put("dismissalRevision", dismissalRevision).put("canFinish", canFinish)
 
     companion object {
         fun read(data: JSONObject): WatchSnapshot {
@@ -93,6 +96,8 @@ internal data class WatchSnapshot(
                 if (data.isNull("historyVersion")) null else data.getLong("historyVersion"),
                 data.optJSONObject("undo")?.let(WatchCorrection::read),
                 data.optJSONObject("redo")?.let(WatchCorrection::read),
+                if (data.isNull("dismissalRevision")) null else data.getLong("dismissalRevision"),
+                data.optBoolean("canFinish"),
             )
         }
     }

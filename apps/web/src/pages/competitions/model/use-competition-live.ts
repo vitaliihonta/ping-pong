@@ -14,12 +14,13 @@ export function useCompetitionLive(
   id: string,
   viewerId: string,
   open: boolean,
+  pollOnly = false,
 ) {
   const client = useQueryClient();
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open && !pollOnly) return;
     let active = false;
     let denied = false;
     let running = false;
@@ -164,7 +165,7 @@ export function useCompetitionLive(
         active = true;
         void refresh();
         schedulePoll();
-        connect();
+        if (open) connect();
       }
     }
 
@@ -175,7 +176,7 @@ export function useCompetitionLive(
       stop();
       void client.cancelQueries({ queryKey, exact: true });
     };
-  }, [client, id, viewerId, open]);
+  }, [client, id, viewerId, open, pollOnly]);
 
   return connected;
 }
