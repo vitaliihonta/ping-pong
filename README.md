@@ -42,8 +42,9 @@ before NestJS can connect to D1.
 
 1. Enable Workers Paid and Cloudflare Zero Trust in the target Cloudflare
    account. Start Docker and authenticate a current Wrangler CLI.
-2. Deploy from the project root with `npx wrangler@4.170.0 deploy`. The app
-   denies requests until they arrive with an Access email identity.
+2. Deploy from the project root with `make deploy-worker`. This deploys the
+   [private Whisper service](deploy/whisper/README.md) before the app Worker
+   that binds to it. The app denies protected requests without a verified session.
 3. Find the Worker hostname in **Domains**. In **Zero Trust → Access controls →
    Applications**, configure the Access application for that hostname. Use an
    Allow policy with both exact email addresses and remove broader allow or
@@ -186,7 +187,7 @@ make build                # backend and web production build
 make start                # production-style API server
 make d1-migrate-local    # apply D1 migrations to local storage
 make d1-migrate-remote   # apply D1 migrations to the configured remote DB
-make deploy-worker       # deploy Worker and container
+make deploy-worker       # deploy the private Whisper service, then the app
 make android-build        # phone and Wear OS debug APKs
 make android-mobile-lint  # phone lint
 make android-wear-lint    # Wear OS lint

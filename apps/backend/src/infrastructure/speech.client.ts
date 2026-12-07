@@ -29,6 +29,12 @@ export class SpeechClient {
         "INVALID_VOICE_CLIP",
         "The microphone clip was invalid.",
       );
+    if (response?.status === 429)
+      throw apiError(
+        409,
+        "VOICE_BUSY",
+        "Voice scoring is still processing. Try the command again.",
+      );
     if (!response?.ok)
       throw apiError(
         503,

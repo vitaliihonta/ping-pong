@@ -2,7 +2,7 @@
 
 ## 1. Backend and Cloudflare Worker
 
-- [x] 1.1 Verify the private Workers AI gateway with mocked automatic-language Whisper transcription, roster-scoped intent interpretation and natural undo.
+- [x] 1.1 Verify the private speech gateway with a mocked standalone Whisper service binding, roster-scoped Gemma interpretation and natural undo.
 - [x] 1.2 Verify authenticated point and undo preparation, rejection of malformed transcripts, preview isolation, organizer authorization, stale corrections and idempotent saves.
 
 ## 2. Web scoreboard

@@ -6,7 +6,7 @@ Allow an organizer holding a paddle to operate the active game by speaking playe
 
 ### Requirement: Score successive rallies hands-free
 
-After one activation for the selected game, Wear OS and the web scoreboard SHALL interpret successive commands in English, Ukrainian or Czech without a language selection. Whisper on Cloudflare Workers AI SHALL transcribe speech. Commands SHALL refer to the current players by profile name without requiring per-game setup.
+After one activation for the selected game, Wear OS and the web scoreboard SHALL interpret successive commands in English, Ukrainian or Czech without a language selection. The private standalone Whisper container SHALL be the sole speech transcriber for preview and live commands. Commands SHALL refer to the current players by profile name without requiring per-game setup.
 
 #### Scenario: Both forms mean one point
 

@@ -13,7 +13,7 @@ help:
 	  'start                Start the production-style API server' \
 	  'd1-migrate-local     Apply pending D1 migrations locally' \
 	  'd1-migrate-remote    Apply pending D1 migrations to configured remote DB' \
-	  'deploy-worker        Deploy the Worker and container' \
+	  'deploy-worker        Deploy the private Whisper service, then the app' \
 	  'android-build        Build phone and Wear OS debug APKs' \
 	  'android-mobile-lint  Lint the phone app' \
 	  'android-wear-lint    Lint the Wear OS app' \
@@ -46,6 +46,7 @@ d1-migrate-remote:
 	npx wrangler@4.170.0 d1 migrations apply DB --remote
 
 deploy-worker:
+	npx wrangler@4.170.0 deploy --config wrangler.whisper.jsonc
 	npx wrangler@4.170.0 deploy
 
 android-build android-release android-mobile-lint android-wear-lint: export ANDROID_HOME := $(android_sdk)

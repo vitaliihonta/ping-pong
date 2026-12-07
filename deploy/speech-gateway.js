@@ -1,6 +1,5 @@
 export const speechHostname = "ping-pong-speech.internal";
 const maxBytes = 44 + 6 * 16000 * 2;
-const whisper = "@cf/openai/whisper-large-v3-turbo";
 const interpreter = "@cf/google/gemma-4-26b-a4b-it";
 
 const noCommand = { command: "none", playerId: null };
@@ -121,15 +120,7 @@ export async function readVoiceClip(request) {
   return bytes && isClip(bytes) ? bytes : null;
 }
 
-function base64(bytes) {
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  }
-  return btoa(binary);
-}
-
-export async function fetchSpeech(request, ai) {
+export async function fetchSpeech(request, { AI, WHISPER, WHISPER_MODEL }) {
   const url = new URL(request.url);
   if (url.href !== `http://${speechHostname}/transcribe`)
     return new Response(null, { status: 404 });
@@ -140,18 +131,41 @@ export async function fetchSpeech(request, ai) {
 
   const bytes = await readVoiceClip(request);
   if (!bytes) return new Response(null, { status: 400 });
+  if (WHISPER_MODEL !== "base" && WHISPER_MODEL !== "small") {
+    return new Response(null, { status: 503 });
+  }
+
   try {
-    const result = await ai.run(whisper, {
-      audio: base64(bytes),
-      task: "transcribe",
-      initial_prompt: players.map(({ name }) => name).join(", "),
-      condition_on_previous_text: false,
-    });
+    const prompt = players
+      .map(({ name }) => name)
+      .join(", ")
+      .toWellFormed();
+    const response = await WHISPER.fetch(
+      new Request(
+        `http://ping-pong-whisper.internal/${WHISPER_MODEL}/transcribe`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "audio/wav",
+            "X-Whisper-Prompt": encodeURIComponent(prompt),
+          },
+          body: bytes,
+          signal: request.signal,
+        },
+      ),
+    );
+    if (!response.ok) {
+      await response.body?.cancel();
+      return new Response(null, {
+        status: response.status === 429 ? 429 : 503,
+      });
+    }
+    const result = await response.json();
     if (typeof result?.text !== "string")
       return new Response(null, { status: 502 });
     // Drop oversized output instead of matching a truncated sentence.
     const text = result.text.length <= 500 ? result.text.trim() : "";
-    return Response.json({ text, ...(await interpret(ai, text, players)) });
+    return Response.json({ text, ...(await interpret(AI, text, players)) });
   } catch {
     return new Response(null, { status: 503 });
   }

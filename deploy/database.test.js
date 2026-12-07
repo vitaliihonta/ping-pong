@@ -543,20 +543,29 @@ test("NestJS player and competition API persists and authorizes requests through
   const fetchHttp = fetch;
   let failAvatarUpload = false;
   let transcription = "Point for Sam, please";
+  let transcriptionBusy = false;
   let interpretation = { command: "none", playerId: null };
   let voiceClips = 0;
   t.mock.method(globalThis, "fetch", (url, options) => {
     if (url === `http://${speechHostname}/transcribe`) {
       voiceClips++;
       return fetchSpeech(new Request(url, options), {
-        async run(model) {
-          return model === "@cf/openai/whisper-large-v3-turbo"
-            ? { text: transcription }
-            : {
-                choices: [
-                  { message: { content: JSON.stringify(interpretation) } },
-                ],
-              };
+        WHISPER_MODEL: "small",
+        WHISPER: {
+          fetch() {
+            if (transcriptionBusy) return new Response(null, { status: 429 });
+            return Response.json({ text: transcription });
+          },
+        },
+        AI: {
+          async run(model) {
+            assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
+            return {
+              choices: [
+                { message: { content: JSON.stringify(interpretation) } },
+              ],
+            };
+          },
         },
       });
     }
@@ -1009,6 +1018,11 @@ test("NestJS player and competition API persists and authorizes requests through
   );
   assert.equal(voiceClips, 0);
   interpretation = { command: "point", playerId: samId };
+  transcriptionBusy = true;
+  const busy = await prepare(alex, voiceMetadata);
+  assert.equal(busy.status, 409);
+  assert.equal((await busy.json()).code, "VOICE_BUSY");
+  transcriptionBusy = false;
   assert.equal(
     (await (await prepare(alex, { ...voiceMetadata, preview: true })).json())
       .status,

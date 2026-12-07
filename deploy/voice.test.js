@@ -65,14 +65,14 @@ test("browser clip segmentation calibrates to steady room noise and keeps listen
   assert.ok(audio.byteLength <= 192044);
 });
 
-test("Gemma receives the transcript and roster and returns a command with an explicit player ID", async () => {
+test("the standalone Whisper service transcribes audio and Gemma interprets text with the roster", async () => {
   const clip = Buffer.from(
     "524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000",
     "hex",
   );
   const players = [
     { id: randomUUID(), name: "V" },
-    { id: randomUUID(), name: "Zorusia" },
+    { id: randomUUID(), name: "Зоруся" },
   ];
   const request = (roster = players, audio = clip) =>
     new Request(`http://${speechHostname}/transcribe`, {
@@ -87,52 +87,69 @@ test("Gemma receives the transcript and roster and returns a command with an exp
   let interpretation = { command: "point", playerId: players[1].id };
   let transcripts = 0;
   let interpretations = 0;
-  const ai = {
-    async run(model, input) {
-      if (model === "@cf/openai/whisper-large-v3-turbo") {
+  let transcriptionStatus = 200;
+  const env = {
+    WHISPER_MODEL: "small",
+    WHISPER: {
+      async fetch(request) {
         transcripts++;
-        assert.equal(input.language, undefined);
-        assert.equal(input.initial_prompt, "V, Zorusia");
-        assert.equal(input.audio, clip.toString("base64"));
-        return { text: transcript };
-      }
-      interpretations++;
-      assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
-      assert.deepEqual(JSON.parse(input.messages[1].content), {
-        players,
-        transcript,
-      });
-      assert.match(input.messages[0].content, /English, Ukrainian, or Czech/);
-      assert.deepEqual(input.response_format, { type: "json_object" });
-      return {
-        choices: [
-          {
-            message: {
-              content:
-                typeof interpretation === "string"
-                  ? interpretation
-                  : JSON.stringify(interpretation),
+        assert.equal(
+          new URL(request.url).pathname,
+          `/${env.WHISPER_MODEL}/transcribe`,
+        );
+        assert.equal(request.method, "POST");
+        assert.equal(request.headers.get("Content-Type"), "audio/wav");
+        assert.equal(
+          decodeURIComponent(request.headers.get("X-Whisper-Prompt")),
+          "V, Зоруся",
+        );
+        assert.deepEqual(Buffer.from(await request.arrayBuffer()), clip);
+        return Response.json(
+          { text: transcript },
+          { status: transcriptionStatus },
+        );
+      },
+    },
+    AI: {
+      async run(model, input) {
+        interpretations++;
+        assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
+        assert.deepEqual(JSON.parse(input.messages[1].content), {
+          players,
+          transcript,
+        });
+        assert.match(input.messages[0].content, /English, Ukrainian, or Czech/);
+        assert.deepEqual(input.response_format, { type: "json_object" });
+        return {
+          choices: [
+            {
+              message: {
+                content:
+                  typeof interpretation === "string"
+                    ? interpretation
+                    : JSON.stringify(interpretation),
+              },
             },
-          },
-        ],
-      };
+          ],
+        };
+      },
     },
   };
   assert.equal(
-    (await fetchSpeech(request(players, Buffer.from("invalid")), ai)).status,
+    (await fetchSpeech(request(players, Buffer.from("invalid")), env)).status,
     400,
   );
   assert.equal(
-    (await fetchSpeech(request(players, Buffer.alloc(192045)), ai)).status,
+    (await fetchSpeech(request(players, Buffer.alloc(192045)), env)).status,
     400,
   );
-  assert.equal((await fetchSpeech(request([players[0]]), ai)).status, 400);
+  assert.equal((await fetchSpeech(request([players[0]]), env)).status, 400);
   assert.equal(
-    (await fetchSpeech(request([players[0], players[0]]), ai)).status,
+    (await fetchSpeech(request([players[0], players[0]]), env)).status,
     400,
   );
   assert.equal(transcripts, 0);
-  assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
+  assert.deepEqual(await (await fetchSpeech(request(), env)).json(), {
     text: transcript,
     command: "point",
     playerId: players[1].id,
@@ -141,7 +158,8 @@ test("Gemma receives the transcript and roster and returns a command with an exp
 
   transcript = "Скасовано!";
   interpretation = { command: "undo", playerId: null };
-  assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
+  env.WHISPER_MODEL = "base";
+  assert.deepEqual(await (await fetchSpeech(request(), env)).json(), {
     text: transcript,
     command: "undo",
     playerId: null,
@@ -159,17 +177,33 @@ test("Gemma receives the transcript and roster and returns a command with an exp
     '{"command":"point",',
   ]) {
     interpretation = invalid;
-    assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
+    assert.deepEqual(await (await fetchSpeech(request(), env)).json(), {
       text: transcript,
       command: "none",
       playerId: null,
     });
   }
+  const previousInterpretations = interpretations;
+  transcriptionStatus = 429;
+  assert.equal((await fetchSpeech(request(), env)).status, 429);
+  transcriptionStatus = 503;
+  assert.equal((await fetchSpeech(request(), env)).status, 503);
+  const previousTranscripts = transcripts;
+  assert.equal(
+    (await fetchSpeech(request(), { ...env, WHISPER_MODEL: "invalid" })).status,
+    503,
+  );
+  assert.equal(transcripts, previousTranscripts);
+  assert.equal(interpretations, previousInterpretations);
+  transcriptionStatus = 200;
   assert.equal(
     (
       await fetchSpeech(request(), {
-        run() {
-          throw new Error("offline");
+        ...env,
+        AI: {
+          run() {
+            throw new Error("offline");
+          },
         },
       })
     ).status,

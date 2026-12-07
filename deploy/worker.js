@@ -23,7 +23,7 @@ export class AvatarGateway extends WorkerEntrypoint {
 
 export class SpeechGateway extends WorkerEntrypoint {
   fetch(request) {
-    return fetchSpeech(request, this.env.AI);
+    return fetchSpeech(request, this.env);
   }
 }
 

@@ -2,7 +2,16 @@
 
 This service runs the multilingual `base` and `small` Whisper models in separate, on-demand Cloudflare container instances. Each instance uses two vCPUs and keeps one model loaded. Model files ship in the image and are checked at build time. Instances have internet egress disabled and stop after five idle minutes.
 
-The service has no public Cloudflare route. A future caller can use a Worker service binding to `ping-pong-whisper`. It has no scoring or database access. The production Worker continues using Workers AI.
+The service has no public Cloudflare route or scoring and database access. The app Worker sends every voice clip through its `WHISPER` service binding to `ping-pong-whisper`. `WHISPER_MODEL` in the app Worker's `wrangler.jsonc` selects `small` by default and can also select `base`. Workers AI receives only the transcript and roster for Gemma command interpretation.
+
+## Deploy both Workers
+
+From the repository root, `make deploy-worker` publishes the private Whisper service before its caller. To publish individually, use the same order.
+
+```sh
+npx wrangler@4.170.0 deploy --config wrangler.whisper.jsonc
+npx wrangler@4.170.0 deploy
+```
 
 ## Verify the build locally
 
