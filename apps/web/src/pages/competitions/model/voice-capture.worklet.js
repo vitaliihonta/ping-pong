@@ -1,5 +1,6 @@
 const outputRate = 16000;
 const endPauseFrames = 50; // One second of silence at 20 ms per frame.
+const speechStartFrames = 3;
 
 function wave(frames, frameSize) {
   const input = new Float32Array(frames.length * frameSize);
@@ -75,22 +76,28 @@ class VoiceCaptureWorklet extends AudioWorkletProcessor {
     }
     const loud = rms > Math.max(0.006, this.noiseFloor * 2.2);
     this.speechFrames = loud ? this.speechFrames + 1 : 0;
-    this.quietFrames = loud ? 0 : this.quietFrames + 1;
 
     if (this.discard) {
+      this.quietFrames = loud ? 0 : this.quietFrames + 1;
       this.noiseFloor = this.noiseFloor * 0.98 + rms * 0.02;
       if (this.quietFrames >= 20) this.discard = false;
       return;
     }
     if (this.speech) {
+      // A brief spike alone does not restart the end-of-command pause.
+      this.quietFrames =
+        this.speechFrames >= speechStartFrames ? 0 : this.quietFrames + 1;
       this.speech.push(frame);
       if (this.speech.length > 298) {
         this.speech = null;
         this.discard = true;
         this.port.postMessage({ type: "discarded" });
-      } else if (this.quietFrames >= endPauseFrames) {
+      } else if (
+        this.quietFrames >= endPauseFrames &&
+        this.speechFrames === 0
+      ) {
         const audio = wave(
-          this.speech.slice(0, -(endPauseFrames - 10)),
+          this.speech.slice(0, -(this.quietFrames - 10)),
           this.frameSize,
         );
         this.speech = null;
@@ -101,9 +108,10 @@ class VoiceCaptureWorklet extends AudioWorkletProcessor {
     if (!loud) this.noiseFloor = this.noiseFloor * 0.98 + rms * 0.02;
     this.leadIn.push(frame);
     if (this.leadIn.length > 12) this.leadIn.shift();
-    if (this.speechFrames >= 3) {
+    if (this.speechFrames >= speechStartFrames) {
       this.speech = this.leadIn;
       this.leadIn = [];
+      this.quietFrames = 0;
       this.port.postMessage({ type: "speech" });
     }
   }

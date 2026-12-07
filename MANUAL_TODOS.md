@@ -14,4 +14,4 @@
 - [ ] Set up GitHub Actions for tests (all platforms)
 - [ ] Set up GitHub Actions to deploy to preview from a feature branch (preferably, when I explicitly click deploy) and from main to prod whenever I merge
 - [ ] Voice commands are pending
-- [ ] The Wear app feels much slower than mobile or web - troubleshoot 
+- [ ] The Wear app feels much slower than mobile or web - troubleshoot

@@ -5,6 +5,19 @@ const whisper = "@cf/openai/whisper-large-v3-turbo";
 const interpreter = "@cf/google/gemma-4-26b-a4b-it";
 
 const noCommand = { command: "none", playerId: null };
+const undoCommand = { command: "undo", playerId: null };
+const directUndo = new Set([
+  "cancel",
+  "canceled",
+  "cancelled",
+  "undo",
+  "undo last point",
+  "undo the last point",
+  "скасовано",
+  "скасуй останній бал",
+  "zrušeno",
+  "zruš poslední bod",
+]);
 
 const instructions = `Interpret one table tennis voice transcript in English, Ukrainian, or Czech. Output a single JSON object with exactly two fields: command and playerId.
 "point": award one point only if the transcript clearly requests a point for exactly one supplied player. A roster entry's name is its display name and its aliases are additional names for the same player. Compare the spoken name with the display names and aliases of both players. If it can refer to either player, return "none". Copy the uniquely identified player's id from the roster. Resolve common grammatical forms and transliterations of names, for example "бал Анні" for Anna, or "bod pro Petra" for Petr. Accept either order, such as "point for Anna" or "Anna one". Base the decision on the named player. Roster order does not indicate who spoke or who scored. A one-letter name must be used as a name in a scoring command, for example "point for V". Czech "v" by itself can be a preposition.
@@ -58,6 +71,33 @@ function labelWords(value) {
     .trim();
 }
 
+function directCommand(transcript, players) {
+  const phrase = transcript
+    .normalize()
+    .toLowerCase()
+    .replace(/[.!]+$/u, "")
+    .trim()
+    .replace(/\s+/gu, " ");
+  const labels = players.map(({ name, aliases }) =>
+    [name, ...aliases].map(labelWords),
+  );
+  // A registered name can itself look like a scoring phrase.
+  if (labels.some((names) => names.includes(phrase))) return noCommand;
+  if (directUndo.has(phrase)) return undoCommand;
+
+  const match =
+    /^(?:(?:point for|bod pro|бал для) ([\p{L}\p{M}]+)|([\p{L}\p{M}]+) (?:one|1))$/u.exec(
+      phrase,
+    );
+  if (!match) return undefined;
+  const name = match[1] ?? match[2];
+  const matches = players.filter((_, index) => labels[index].includes(name));
+  if (matches.length === 2) return noCommand;
+  if (matches.length === 1)
+    return { command: "point", playerId: matches[0].id };
+  return undefined;
+}
+
 function unresolvedPlayerReference(transcript, recipient, opponent) {
   const names = [recipient.name, ...recipient.aliases]
     .map(labelWords)
@@ -107,6 +147,8 @@ function validatedCommand(content, transcript, players) {
 
 async function interpret(ai, transcript, players) {
   if (!transcript) return noCommand;
+  const matched = directCommand(transcript, players);
+  if (matched) return matched;
   const result = await ai.run(interpreter, {
     messages: [
       { role: "system", content: instructions },

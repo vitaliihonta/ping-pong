@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 private const val SAMPLE_RATE = 16000
 private const val FRAME_SIZE = SAMPLE_RATE / 50
 private const val END_PAUSE_FRAMES = 50 // One second of silence at 20 ms per frame.
+private const val SPEECH_START_FRAMES = 3
 
 internal sealed interface WatchCapture {
     data object Ready : WatchCapture
@@ -92,29 +93,32 @@ private class WatchSpeechClips {
         }
         val loud = rms > maxOf(0.006, noiseFloor * 2.2)
         speechFrames = if (loud) speechFrames + 1 else 0
-        quietFrames = if (loud) 0 else quietFrames + 1
         if (dropping) {
+            quietFrames = if (loud) 0 else quietFrames + 1
             noiseFloor = noiseFloor * 0.98 + rms * 0.02
             if (quietFrames >= 20) dropping = false
             return null
         }
         speech?.let { clip ->
+            // A brief spike alone does not restart the end-of-command pause.
+            quietFrames = if (speechFrames >= SPEECH_START_FRAMES) 0 else quietFrames + 1
             clip += frame.copyOf()
             if (clip.size > 298) {
                 speech = null
                 dropping = true
                 return WatchCapture.Discarded
             }
-            if (quietFrames >= END_PAUSE_FRAMES) {
+            if (quietFrames >= END_PAUSE_FRAMES && speechFrames == 0) {
                 speech = null
-                return WatchCapture.Clip(wav(clip.dropLast(END_PAUSE_FRAMES - 10)))
+                return WatchCapture.Clip(wav(clip.dropLast(quietFrames - 10)))
             }
             return null
         }
         if (!loud) noiseFloor = noiseFloor * 0.98 + rms * 0.02
         if (leadIn.size == 12) leadIn.removeFirst()
         leadIn.add(frame.copyOf())
-        if (speechFrames < 3) return null
+        if (speechFrames < SPEECH_START_FRAMES) return null
+        quietFrames = 0
         speech = leadIn.toMutableList()
         leadIn.clear()
         return WatchCapture.Speech

@@ -81,7 +81,7 @@ const competitionQueries = {
     sql<RosterRow>`${rosterView} WHERE r.competition_id = ${id} ${rosterOrder}`,
   games: (id: string) => sql<CompetitionGameHistoryRow>`
     SELECT g.*, ${gameHistoryColumns} FROM competition_games AS g
-    WHERE g.competition_id = ${id} ORDER BY g.created_at, g.id`,
+    WHERE g.competition_id = ${id} ORDER BY g.created_at DESC, g.id DESC`,
   game: (competitionId: string, gameId: string) => sql<CompetitionGameRow>`
     SELECT * FROM competition_games WHERE competition_id = ${competitionId} AND id = ${gameId}`,
   gameWithHistory: (
