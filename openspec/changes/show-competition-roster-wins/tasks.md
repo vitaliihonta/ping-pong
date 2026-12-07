@@ -2,7 +2,7 @@
 
 ## 1. Web
 
-- [ ] 1.1 Count winners from the accepted competition detail snapshot and show wins in the roster. Verify singular and plural labels, zero wins, rematches, long names, and compact layouts. Run the web type check and production build.
+- [x] 1.1 Count winners from the accepted competition detail snapshot and show wins in the roster. Verify singular and plural labels, zero wins, rematches, long names, and compact layouts. Run the web type check and production build.
 
 ## 2. Android phone
 
