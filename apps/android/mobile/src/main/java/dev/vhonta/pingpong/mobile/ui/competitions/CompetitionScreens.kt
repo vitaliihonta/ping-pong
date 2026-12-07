@@ -50,7 +50,7 @@ import dev.vhonta.pingpong.mobile.ui.players.PlayerAvatar
 import dev.vhonta.pingpong.mobile.ui.players.PlayerDirectoryState
 import dev.vhonta.pingpong.mobile.ui.theme.StatusBadge
 import dev.vhonta.pingpong.mobile.ui.theme.UchihaStatus
-import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
+import dev.vhonta.pingpong.theme.UchihaTokens
 import dev.vhonta.pingpong.mobile.ui.theme.badge
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter

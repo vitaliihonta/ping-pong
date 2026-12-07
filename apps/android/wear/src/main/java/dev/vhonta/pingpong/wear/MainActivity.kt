@@ -11,7 +11,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.lifecycleScope
-import androidx.wear.compose.material3.MaterialTheme
 import dev.vhonta.pingpong.wear.data.InvitationPhoneClient
 import dev.vhonta.pingpong.wear.data.PendingWatchCommandStore
 import dev.vhonta.pingpong.wear.data.ScoreboardPhoneClient
@@ -20,6 +19,7 @@ import dev.vhonta.pingpong.wear.data.WatchVoicePhoneClient
 import dev.vhonta.pingpong.wear.ui.WatchScoreboard
 import dev.vhonta.pingpong.wear.ui.WatchScoreboardState
 import dev.vhonta.pingpong.wear.ui.WatchVoiceState
+import dev.vhonta.pingpong.wear.ui.theme.UchihaTheme
 
 class MainActivity : ComponentActivity() {
     private val scoreboard by lazy {
@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
                 if (keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             }
-            MaterialTheme { WatchScoreboard(scoreboard, voice) }
+            UchihaTheme { WatchScoreboard(scoreboard, voice) }
         }
     }
 

@@ -45,7 +45,7 @@ import dev.vhonta.pingpong.mobile.ui.competitions.Competitions
 import dev.vhonta.pingpong.mobile.ui.invitations.GameInvitationNotice
 import dev.vhonta.pingpong.mobile.ui.players.Directory
 import dev.vhonta.pingpong.mobile.ui.session.Registration
-import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
+import dev.vhonta.pingpong.theme.UchihaTokens
 
 @Composable
 internal fun PingPongScreen(model: PingPongViewModel) {
