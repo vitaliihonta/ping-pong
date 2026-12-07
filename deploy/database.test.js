@@ -1618,6 +1618,56 @@ async function checkCompetitionApi(
   await point(single, patId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });
   assert.ok(Number.isFinite(Date.parse(finished11.endedAt)));
   const racing = await createGame(11);
+  const historyGame = await createGame(11);
+  const rallyHistory = (game, options = {}) =>
+    request(`${options.path ?? competitionPath}/games/${game.id}/history`, {
+      email: alex,
+      ...options,
+    });
+  assert.deepEqual(await rallyHistory(historyGame), {
+    gameId: historyGame.id,
+    historyVersion: historyGame.historyVersion,
+    rallies: [],
+  });
+  await rallyHistory(historyGame, { email: undefined, status: 401 });
+  await rallyHistory(historyGame, {
+    path: `competitions/${unrelated.id}`,
+    status: 404,
+    code: "COMPETITION_GAME_NOT_FOUND",
+  });
+  const firstPoint = randomUUID();
+  const secondPoint = randomUUID();
+  await point(historyGame, patId, { actionId: firstPoint });
+  let corrected = await point(historyGame, samId, { actionId: secondPoint });
+  const correct = (direction, targetId) =>
+    request(`${competitionPath}/games/${historyGame.id}/${direction}`, {
+      email: pat,
+      data: {
+        actionId: randomUUID(),
+        expectedSequence: corrected.historyVersion,
+        targetId,
+      },
+    });
+  corrected = await correct("undo", secondPoint);
+  corrected = await correct("undo", firstPoint);
+  assert.deepEqual((await rallyHistory(historyGame)).rallies, []);
+  corrected = await correct("redo", firstPoint);
+  corrected = await correct("redo", secondPoint);
+  assert.deepEqual((await rallyHistory(historyGame)).rallies, [
+    { playerId: patId, scores: { [patId]: 1, [samId]: 0 } },
+    { playerId: samId, scores: { [patId]: 1, [samId]: 1 } },
+  ]);
+  corrected = await correct("undo", secondPoint);
+  const newPoint = await point(historyGame, patId);
+  const correctedRallies = [
+    { playerId: patId, scores: { [patId]: 1, [samId]: 0 } },
+    { playerId: patId, scores: { [patId]: 2, [samId]: 0 } },
+  ];
+  assert.deepEqual(await rallyHistory(historyGame), {
+    gameId: historyGame.id,
+    historyVersion: newPoint.historyVersion,
+    rallies: correctedRallies,
+  });
 
   const end = (email = alex, status, code) =>
     request(`${competitionPath}/end`, { email, data: {}, status, code });
@@ -1660,4 +1710,11 @@ async function checkCompetitionApi(
   await rematch(finished21, { status: 409, code: "COMPETITION_ENDED" });
   await point(abandoned, samId, { status: 409, code: "GAME_NOT_IN_PROGRESS" });
   await assertGameHistory(database, ended);
+  assert.deepEqual((await rallyHistory(historyGame)).rallies, correctedRallies);
+  const locked = await rallyHistory(finished21);
+  assert.equal(locked.historyVersion, finished21.historyVersion + 1);
+  assert.deepEqual(locked.rallies.at(-1), {
+    playerId: patId,
+    scores: { [patId]: 22, [samId]: 20 },
+  });
 }

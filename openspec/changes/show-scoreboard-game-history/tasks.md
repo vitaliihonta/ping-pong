@@ -2,11 +2,11 @@
 
 ## 1. Backend and D1
 
-- [ ] 1.1 Add the authorized single-game history read and construct cumulative scores using the replay rules. Verify result access for spectators and locked games, cross-competition game ID rejection, a starting score of zero, repeated undo and redo, and a new point after undo in the isolated D1 suite.
+- [x] 1.1 Add the authorized single-game history read and construct cumulative scores using the replay rules. Verify result access for spectators and locked games, cross-competition game ID rejection, a starting score of zero, repeated undo and redo, and a new point after undo in the isolated D1 suite.
 
 ## 2. Web
 
-- [ ] 2.1 Add a viewer-scoped history query and render matching rally rows below the score. Verify loading, retry, keyboard and screen-reader access, and a rematch during a pending read. Run the web type check and production build.
+- [x] 2.1 Add a viewer-scoped history query and render matching rally rows below the score. Verify loading, retry, keyboard and screen-reader access, and a rematch during a pending read. Run the web type check and production build.
 
 ## 3. Android phone
 

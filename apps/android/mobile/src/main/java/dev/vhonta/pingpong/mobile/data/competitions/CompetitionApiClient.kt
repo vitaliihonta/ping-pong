@@ -13,6 +13,15 @@ internal class CompetitionApiClient(private val token: String) {
 
     fun competition(id: String): Competition = request("competitions/${Uri.encode(id)}").toCompetition()
 
+    fun gameHistory(id: String, gameId: String): RallyHistory {
+        val saved = request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/history")
+        val points = saved.getJSONArray("rallies").objects { row ->
+            val scores = row.getJSONObject("scores")
+            Rally(row.getString("playerId"), scores.keys().asSequence().associateWith { scores.getLong(it) })
+        }
+        return RallyHistory(saved.getString("gameId"), saved.getLong("historyVersion"), points)
+    }
+
     fun createCompetition(name: String, playerIds: List<String>): Competition {
         val body = JSONObject().put("name", name).put("playerIds", JSONArray(playerIds))
         return request("competitions", body).toCompetition()

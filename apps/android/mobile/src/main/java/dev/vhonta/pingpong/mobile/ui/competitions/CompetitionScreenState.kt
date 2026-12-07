@@ -193,6 +193,9 @@ internal class CompetitionScreenState(
 
     fun refreshCompetition() = requestCompetitionRefresh(reportError = true)
 
+    suspend fun gameHistory(competitionId: String, gameId: String) =
+        session.authenticated { repository.gameHistory(it, competitionId, gameId) }
+
     private fun requestCompetitionRefresh(revision: Long? = null, reportError: Boolean = false) {
         val id = competition?.summary?.id ?: return
         if (session.credential == null) return

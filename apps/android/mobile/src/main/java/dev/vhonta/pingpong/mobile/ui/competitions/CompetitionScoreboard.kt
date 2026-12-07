@@ -205,6 +205,7 @@ internal fun CompetitionScoreboard(
             }
         }
     }
+    ScoreboardHistory(state, summary, game, profile.id)
     if (confirmAbandon && canAbandon) {
         AlertDialog(
             onDismissRequest = { confirmAbandon = false },

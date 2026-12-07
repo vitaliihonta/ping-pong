@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback } from "react";
 import { Link, useParams } from "react-router";
 import {
   type Competition,
@@ -44,8 +44,10 @@ export function CompetitionView({
     open,
     refreshEnded && !accessDenied && query.data?.status === "ended",
   );
-  const refresh = () =>
-    void refreshCompetition(client, id, viewerId).catch(() => undefined);
+  const refresh = useCallback(
+    () => void refreshCompetition(client, id, viewerId).catch(() => undefined),
+    [client, id, viewerId],
+  );
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4">

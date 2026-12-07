@@ -10,6 +10,9 @@ internal class CompetitionRepository {
     suspend fun competition(token: String, id: String) =
         withContext(Dispatchers.IO) { CompetitionApiClient(token).competition(id) }
 
+    suspend fun gameHistory(token: String, id: String, gameId: String) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).gameHistory(id, gameId) }
+
     suspend fun createCompetition(token: String, name: String, playerIds: List<String>) =
         withContext(Dispatchers.IO) { CompetitionApiClient(token).createCompetition(name, playerIds) }
 

@@ -49,6 +49,10 @@ internal fun Competition.canFinish(game: CompetitionGame, viewerId: String?) =
 
 internal data class CompetitionGameSetup(val firstPlayerId: String, val secondPlayerId: String, val target: Int)
 
+internal data class RallyHistory(val gameId: String, val version: Long, val rallies: List<Rally>)
+
+internal data class Rally(val playerId: String, val scores: Map<String, Long>)
+
 internal data class PointAction(val playerId: String, val actionId: String)
 
 internal enum class CorrectionDirection(val endpoint: String, val label: String) {

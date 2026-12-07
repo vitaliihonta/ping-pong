@@ -4,7 +4,7 @@ import type {
 } from "./persistence/competitions.dao.ts";
 import type { CorrectionCommandRow } from "./persistence/game-history.queries.ts";
 
-export function correctionTargets(commands: readonly CorrectionCommandRow[]) {
+function replayCorrections(commands: readonly CorrectionCommandRow[]) {
   const applied: CorrectionCommandRow[] = [];
   const undone: CorrectionCommandRow[] = [];
   // Commands arrive in the order of their first recorded effect.
@@ -33,7 +33,37 @@ export function correctionTargets(commands: readonly CorrectionCommandRow[]) {
       }
     }
   }
+  return { applied, undone };
+}
+
+export function correctionTargets(commands: readonly CorrectionCommandRow[]) {
+  const { applied, undone } = replayCorrections(commands);
   return { undo: applied.at(-1), redo: undone.at(-1) };
+}
+
+export function rallyHistory(
+  game: CompetitionGameHistoryRow,
+  commands: readonly CorrectionCommandRow[],
+) {
+  const { applied } = replayCorrections(commands);
+  const first = game.first_player_id;
+  const second = game.second_player_id;
+  let firstScore = 0;
+  let secondScore = 0;
+  const rallies = applied.flatMap((command) => {
+    if (command.kind !== "award_point") return [];
+    const playerId = command.player_id;
+    if (playerId === first) firstScore++;
+    else if (playerId === second) secondScore++;
+    else throw new Error("Invalid scoring player in game history");
+    return [
+      { playerId, scores: { [first]: firstScore, [second]: secondScore } },
+    ];
+  });
+  if (firstScore !== game.first_score || secondScore !== game.second_score) {
+    throw new Error("Rally history disagrees with the saved score");
+  }
+  return { gameId: game.id, historyVersion: game.history_version, rallies };
 }
 
 function targetView(target: CorrectionCommandRow | undefined) {
