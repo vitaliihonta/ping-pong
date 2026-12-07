@@ -11,8 +11,10 @@ export const competitionsQuery = queryOptions({
   queryFn: ({ signal }) => fetchCompetitions(signal),
 });
 
+export const competitionDetailKey = ["competition"] as const;
+
 const competitionKey = (id: string, viewerId: string) => [
-  "competition",
+  ...competitionDetailKey,
   id,
   viewerId,
 ];

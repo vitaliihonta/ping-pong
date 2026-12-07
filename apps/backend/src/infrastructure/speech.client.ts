@@ -5,7 +5,7 @@ import { apiError } from "../api-errors.ts";
 export class SpeechClient {
   async transcribe(
     audio: Buffer,
-    players: readonly { id: string; name: string }[],
+    players: readonly { id: string; name: string; aliases: string[] }[],
   ) {
     const response = await fetch(
       "http://ping-pong-speech.internal/transcribe",
@@ -15,7 +15,11 @@ export class SpeechClient {
           "Content-Type": "audio/wav",
           "X-Voice-Players": encodeURIComponent(
             JSON.stringify(
-              players.map(({ id, name }) => ({ id, name: name.slice(0, 160) })),
+              players.map(({ id, name, aliases }) => ({
+                id,
+                name: name.slice(0, 160),
+                aliases,
+              })),
             ),
           ),
         },

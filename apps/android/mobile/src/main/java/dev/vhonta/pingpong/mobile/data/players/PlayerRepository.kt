@@ -10,6 +10,9 @@ internal class PlayerRepository {
     suspend fun register(token: String, email: String, name: String) =
         withContext(Dispatchers.IO) { PlayerApiClient(token).register(email, name) }
 
+    suspend fun updateProfile(token: String, update: ProfileUpdate) =
+        withContext(Dispatchers.IO) { ProfileApiClient(token).update(update) }
+
     suspend fun players(token: String) = withContext(Dispatchers.IO) { PlayerApiClient(token).players() }
 
     suspend fun friendships(token: String) = withContext(Dispatchers.IO) { PlayerApiClient(token).friendships() }

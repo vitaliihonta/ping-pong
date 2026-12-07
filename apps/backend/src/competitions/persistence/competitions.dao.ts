@@ -88,6 +88,13 @@ const competitionQueries = {
   ) => sql<CompetitionGameHistoryRow>`
     SELECT g.*, ${gameHistoryColumns} FROM competition_games AS g
     WHERE g.competition_id = ${competitionId} AND g.id = ${gameId}`,
+  voicePlayers: (competitionId: string, gameId: string) =>
+    sql<{ id: string; display_name: string; aliases: string }>`
+      SELECT p.id, p.display_name, p.aliases
+      FROM competition_games AS g
+      JOIN players AS p ON p.id IN (g.first_player_id, g.second_player_id)
+      WHERE g.competition_id = ${competitionId} AND g.id = ${gameId}
+      ORDER BY p.display_name, p.id`,
   create: (
     id: string,
     name: string,
@@ -230,6 +237,21 @@ export class CompetitionsDao {
       historyQueries.corrections(id, viewerId).compile(queries),
     ]);
     return { competition, roster, games, commands };
+  }
+
+  async voiceDetail(competitionId: string, gameId: string, actorId: string) {
+    const [[competition], [game], players, commands] =
+      await this.database.batch([
+        competitionQueries.find(competitionId).compile(queries),
+        competitionQueries
+          .gameWithHistory(competitionId, gameId)
+          .compile(queries),
+        competitionQueries.voicePlayers(competitionId, gameId).compile(queries),
+        historyQueries
+          .corrections(competitionId, actorId, gameId)
+          .compile(queries),
+      ]);
+    return { competition, game, players, commands };
   }
 
   async list() {

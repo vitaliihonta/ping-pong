@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { apiError } from "../api-errors.ts";
 import { verifiedEmail } from "../identity.ts";
+import type { ProfileUpdate } from "./http/profile-update.dto.ts";
 import { PlayersDao } from "./persistence/players.dao.ts";
 import { privatePlayer, publicPlayer } from "./player.view.ts";
 
@@ -54,6 +55,44 @@ export class PlayersService {
     const email = verifiedEmail(identity);
     const player = await this.dao.find(email);
     return player ? { player: privatePlayer(player) } : { player: null, email };
+  }
+
+  async updateProfile(
+    identity: string | undefined,
+    { displayName, aliases }: ProfileUpdate,
+  ) {
+    const player = await this.require(identity);
+    if (displayName === undefined && aliases === undefined) {
+      throw apiError(
+        400,
+        "INVALID_INPUT",
+        "Provide a display name or aliases for your profile.",
+      );
+    }
+    if (aliases) {
+      const distinct = new Set(
+        aliases.map((alias) => alias.normalize().toLowerCase()),
+      );
+      if (distinct.size !== aliases.length) {
+        throw apiError(
+          400,
+          "INVALID_INPUT",
+          "Enter a different name for each alias.",
+        );
+      }
+    }
+    const saved = await this.dao.updateProfile(player.id, {
+      ...(displayName !== undefined && { display_name: displayName }),
+      ...(aliases !== undefined && { aliases: JSON.stringify(aliases) }),
+    });
+    if (!saved) {
+      throw apiError(
+        503,
+        "DATABASE_UNAVAILABLE",
+        "Unable to save the player profile.",
+      );
+    }
+    return { player: privatePlayer(saved) };
   }
 
   async list(identity: string | undefined) {

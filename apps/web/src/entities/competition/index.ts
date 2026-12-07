@@ -11,6 +11,7 @@ export {
 } from "./api/competition.client";
 export {
   CompetitionSnapshotPending,
+  competitionDetailKey,
   competitionQuery,
   competitionsQuery,
   noteCompetitionRevision,

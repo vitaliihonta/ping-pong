@@ -71,8 +71,8 @@ test("Gemma receives the transcript and roster and returns a command with an exp
     "hex",
   );
   const players = [
-    { id: randomUUID(), name: "V" },
-    { id: randomUUID(), name: "Zorusia" },
+    { id: randomUUID(), name: "V", aliases: ["Віталій", "Víťa"] },
+    { id: randomUUID(), name: "Zorusia", aliases: ["Зоруся", "Zoru"] },
   ];
   const request = (roster = players, audio = clip) =>
     new Request(`http://${speechHostname}/transcribe`, {
@@ -87,22 +87,30 @@ test("Gemma receives the transcript and roster and returns a command with an exp
   let interpretation = { command: "point", playerId: players[1].id };
   let transcripts = 0;
   let interpretations = 0;
+  let promptPlayers = players;
   const ai = {
     async run(model, input) {
       if (model === "@cf/openai/whisper-large-v3-turbo") {
         transcripts++;
         assert.equal(input.language, undefined);
-        assert.equal(input.initial_prompt, "V, Zorusia");
+        assert.equal(
+          input.initial_prompt,
+          promptPlayers.map(({ name }) => name).join(", "),
+        );
         assert.equal(input.audio, clip.toString("base64"));
         return { text: transcript };
       }
       interpretations++;
       assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
       assert.deepEqual(JSON.parse(input.messages[1].content), {
-        players,
+        players: promptPlayers,
         transcript,
       });
       assert.match(input.messages[0].content, /English, Ukrainian, or Czech/);
+      assert.match(
+        input.messages[0].content,
+        /display names and aliases of both players/,
+      );
       assert.deepEqual(input.response_format, { type: "json_object" });
       return {
         choices: [
@@ -131,6 +139,20 @@ test("Gemma receives the transcript and roster and returns a command with an exp
     (await fetchSpeech(request([players[0], players[0]]), ai)).status,
     400,
   );
+  for (const aliases of [
+    null,
+    "alias",
+    [42],
+    [" "],
+    ["x".repeat(41)],
+    Array(6).fill("alias"),
+  ]) {
+    assert.equal(
+      (await fetchSpeech(request([{ ...players[0], aliases }, players[1]]), ai))
+        .status,
+      400,
+    );
+  }
   assert.equal(transcripts, 0);
   assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
     text: transcript,
@@ -165,6 +187,41 @@ test("Gemma receives the transcript and roster and returns a command with an exp
       playerId: null,
     });
   }
+  promptPlayers = players.map(({ id, name }) => ({ id, name, aliases: [] }));
+  const legacyPlayers = players.map(({ id, name }) => ({ id, name }));
+  interpretation = { command: "undo", playerId: null };
+  assert.equal(
+    (await (await fetchSpeech(request(legacyPlayers), ai)).json()).command,
+    "undo",
+  );
+
+  promptPlayers = players.map(({ id }, index) => ({
+    id,
+    name: index === 0 ? "漢".repeat(160) : "字".repeat(160),
+    aliases: Array.from({ length: 5 }, (_, i) => `${"漢".repeat(39)}${i}`),
+  }));
+  assert.ok(encodeURIComponent(JSON.stringify(promptPlayers)).length > 4096);
+  assert.equal(
+    (await (await fetchSpeech(request(promptPlayers), ai)).json()).command,
+    "undo",
+  );
+
+  promptPlayers = [
+    { ...players[0], name: "Sam", aliases: [...players[0].aliases, "V"] },
+    { ...players[1], name: "Sam", aliases: [...players[1].aliases, "V"] },
+  ];
+  interpretation = { command: "point", playerId: players[1].id };
+  for (transcript of ["Point for sam", "Point for V", "Zoru"]) {
+    assert.equal(
+      (await (await fetchSpeech(request(promptPlayers), ai)).json()).command,
+      "none",
+    );
+  }
+  transcript = "Point for Zoru";
+  assert.equal(
+    (await (await fetchSpeech(request(promptPlayers), ai)).json()).playerId,
+    players[1].id,
+  );
   assert.equal(
     (
       await fetchSpeech(request(), {

@@ -169,16 +169,13 @@ export class CompetitionsService {
   }
 
   async voiceGame(actorId: string, competitionId: string, gameId: string) {
-    const { competition, roster, games, commands } = await this.dao.detail(
-      competitionId,
-      actorId,
-    );
-    const active = requireCompetition(competition);
-    const game = requireGame(games.find(({ id }) => id === gameId));
+    const detail = await this.dao.voiceDetail(competitionId, gameId, actorId);
+    const active = requireCompetition(detail.competition);
+    const game = requireGame(detail.game);
     requireGameOrganizer(game, actorId);
     const targets = game.corrections_locked
       ? undefined
-      : correctionTargets(commands.filter(({ game_id }) => game_id === gameId));
+      : correctionTargets(detail.commands);
     const pointTarget = (target: CorrectionCommandRow | undefined) =>
       target?.kind === "award_point" ? target.command_id : null;
     const undo = pointTarget(targets?.undo);
@@ -189,13 +186,14 @@ export class CompetitionsService {
         "VOICE_GAME_UNAVAILABLE",
         "Voice scoring is unavailable for this game.",
       );
-    const ids = new Set([game.first_player_id, game.second_player_id]);
     return {
       canScore,
       historyVersion: game.history_version,
-      players: roster
-        .filter(({ id }) => ids.has(id))
-        .map(({ id, display_name }) => ({ id, name: display_name })),
+      players: detail.players.map(({ id, display_name, aliases }) => ({
+        id,
+        name: display_name,
+        aliases: JSON.parse(aliases) as string[],
+      })),
       undo,
     };
   }

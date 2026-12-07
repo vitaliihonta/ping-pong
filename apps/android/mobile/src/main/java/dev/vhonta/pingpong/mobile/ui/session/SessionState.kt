@@ -8,6 +8,7 @@ import dev.vhonta.pingpong.mobile.data.network.ApiFailure
 import dev.vhonta.pingpong.mobile.data.players.Account
 import dev.vhonta.pingpong.mobile.data.players.Player
 import dev.vhonta.pingpong.mobile.data.players.PlayerRepository
+import dev.vhonta.pingpong.mobile.data.players.ProfileUpdate
 import dev.vhonta.pingpong.mobile.data.session.Credential
 import dev.vhonta.pingpong.mobile.data.session.ManagedOAuth
 import dev.vhonta.pingpong.mobile.data.session.SessionRepository
@@ -108,6 +109,15 @@ internal class SessionState(
 
     fun updateProfile(player: Player) {
         account = account?.copy(player = player)
+    }
+
+    suspend fun updatePlayerProfile(ownerId: String, update: ProfileUpdate): Player = profileLoad.withLock {
+        if (account?.player?.id != ownerId) throw CancellationException("The player account changed")
+        val saved = authenticated { players.updateProfile(it, update) }
+        val player = requireNotNull(saved.player)
+        if (player.id != ownerId) throw CancellationException("The player account changed")
+        account = saved
+        player
     }
 
     fun requireRegistration() {

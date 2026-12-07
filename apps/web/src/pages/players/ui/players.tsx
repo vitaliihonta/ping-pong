@@ -1,20 +1,50 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
+  competitionDetailKey,
+  competitionsQuery,
+} from "@/entities/competition";
+import {
   Avatar,
   currentPlayerQuery,
   friendshipsQuery,
   type Profile,
+  type ProfileUpdate,
   playersQuery,
   saveAvatar,
   updateFriendship,
+  updateProfile,
 } from "@/entities/player";
+import { webSignedOut } from "@/shared/api/web-session";
 import { Loading, RequestError } from "@/shared/ui/request-state";
 import { AvatarCrop } from "./avatar-crop";
+import { ProfileEditor } from "./profile-editor";
 
 export function PlayersPage({ profile }: { profile: Profile }) {
   const client = useQueryClient();
   const [photo, setPhoto] = useState<File>();
+  const [editingPlayer, setEditingPlayer] = useState<string>();
+  const editProfile = useMutation({
+    mutationFn: ({ update }: { ownerId: string; update: ProfileUpdate }) =>
+      updateProfile(update),
+    onSuccess: async (saved, { ownerId }) => {
+      const { queryKey } = currentPlayerQuery;
+      const ownerIsCurrent = () =>
+        !webSignedOut() &&
+        client.getQueryData(queryKey)?.player?.id === ownerId;
+      if (saved.player.id !== ownerId || !ownerIsCurrent()) return;
+      await client.cancelQueries({ queryKey });
+      if (!ownerIsCurrent()) return;
+      client.setQueryData(queryKey, saved);
+      setEditingPlayer(undefined);
+      await Promise.all([
+        client.invalidateQueries({ queryKey }),
+        client.invalidateQueries({ queryKey: playersQuery.queryKey }),
+        client.invalidateQueries({ queryKey: competitionsQuery.queryKey }),
+        client.invalidateQueries({ queryKey: competitionDetailKey }),
+      ]);
+    },
+  });
   const avatar = useMutation({
     mutationFn: saveAvatar,
     onSuccess: async (saved) => {
@@ -52,10 +82,36 @@ export function PlayersPage({ profile }: { profile: Profile }) {
     <section className="space-y-4">
       <h1 className="text-2xl font-semibold">Players</h1>
       <section className="panel space-y-3" aria-label="Your profile">
-        <h2 className="flex items-center gap-2 font-semibold">
+        <h2 className="flex items-center gap-2 font-semibold wrap-anywhere">
           <Avatar player={profile} /> {profile.displayName}
         </h2>
-        {photo ? (
+        {editingPlayer !== profile.id && profile.aliases.length > 0 && (
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">Spoken aliases</p>
+            <ul className="flex flex-wrap gap-2" aria-label="Spoken aliases">
+              {profile.aliases.map((alias) => (
+                <li
+                  key={alias}
+                  className="min-w-0 rounded-md bg-secondary px-2 py-1 wrap-anywhere"
+                >
+                  {alias}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {editingPlayer === profile.id ? (
+          <ProfileEditor
+            key={profile.id}
+            profile={profile}
+            saving={editProfile.isPending}
+            error={editProfile.error}
+            save={(update) =>
+              editProfile.mutate({ ownerId: profile.id, update })
+            }
+            cancel={() => setEditingPlayer(undefined)}
+          />
+        ) : photo ? (
           <AvatarCrop
             file={photo}
             saving={avatar.isPending}
@@ -67,6 +123,17 @@ export function PlayersPage({ profile }: { profile: Profile }) {
           />
         ) : (
           <div className="flex flex-wrap items-end gap-3">
+            <button
+              type="button"
+              className="action"
+              disabled={avatar.isPending}
+              onClick={() => {
+                editProfile.reset();
+                setEditingPlayer(profile.id);
+              }}
+            >
+              Edit profile
+            </button>
             <label className="field">
               Profile photo
               <input
