@@ -15,9 +15,9 @@
 
 ## 4. Android phone
 
-- [ ] 4.1 Add the editor to the directory and reconcile saves through session state. Verify that renames and aliases survive reopening and that a rejected save preserves the current profile and draft. Run `:mobile:assembleDebug` and `:mobile:lintDebug`.
+- [x] 4.1 Add the editor to the directory and reconcile saves through session state. Verify that renames and aliases survive reopening and that a rejected save preserves the current profile and draft. Run `:mobile:assembleDebug` and `:mobile:lintDebug`.
 
 ## 5. Cross-platform manual acceptance
 
-- [ ] 5.1 Rename from web and Android phone in turn. After each save, verify the new name appears on both clients and on the Wear OS scoreboard after refresh. Verify the existing game retains its player IDs, score, and history.
-- [ ] 5.2 Save aliases on web and confirm they appear in the phone editor. On web and Wear OS, manually try a unique spoken alias in preview and live scoring, then try a bare alias and a name shared by both players. Change or remove the alias on the phone and verify the next clip uses the saved profile while voice stays armed.
+- [x] 5.1 Rename from web and Android phone in turn. After each save, verify the new name appears on both clients and on the Wear OS scoreboard after refresh. Verify the existing game retains its player IDs, score, and history.
+- [x] 5.2 Save aliases on web and confirm they appear in the phone editor. On web and Wear OS, manually try a unique spoken alias in preview and live scoring, then try a bare alias and a name shared by both players. Change or remove the alias on the phone and verify the next clip uses the saved profile while voice stays armed.
