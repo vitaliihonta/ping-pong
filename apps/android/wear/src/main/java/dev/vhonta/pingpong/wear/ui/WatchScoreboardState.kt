@@ -23,6 +23,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 internal data class WatchInvitation(val id: String, val phoneId: String, val game: WatchGame?, val name: String?)
+private const val REFRESHING_SCORE = "Refreshing score…"
 
 internal class WatchScoreboardState(
     private val scope: CoroutineScope,
@@ -60,6 +61,15 @@ internal class WatchScoreboardState(
         get() = pending?.command?.game?.takeIf { it.accountId == accountId }
     val canWrite get() = connection == null && !busy && pending == null
     val canRetry get() = connection == null && !busy && pendingGame == selected && pendingGame != null
+    val voiceGame: WatchGame?
+        get() = snapshot?.takeIf {
+            it.organizer && it.game == selected && it.game.accountId == accountId &&
+                (connection == null || connection == REFRESHING_SCORE) &&
+                (it.canScore || it.undo?.let { target -> target.label != "Abandon game" } == true)
+        }?.game
+    val voicePhoneId get() = phoneId.takeIf { voiceGame != null }
+
+    fun refreshVoiceScore() { refresh.trySend(Unit) }
 
     fun start() {
         if (poll?.isActive == true) return
@@ -295,7 +305,7 @@ internal class WatchScoreboardState(
                 uncertain(automatic)
             } finally {
                 busy = false
-                if (connection == null) connection = "Refreshing score…"
+                if (connection == null) connection = REFRESHING_SCORE
                 refresh.trySend(Unit)
             }
         }

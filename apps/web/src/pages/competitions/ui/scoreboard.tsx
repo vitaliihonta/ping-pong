@@ -20,6 +20,7 @@ import { RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { useFollowRematch } from "../model/use-follow-rematch";
 import { useGameCorrection } from "../model/use-game-correction";
+import { ScoreboardVoice } from "./scoreboard-voice";
 import { CompetitionView } from "./view";
 
 function GameClock({ game }: { game: CompetitionGame }) {
@@ -308,6 +309,20 @@ function Scoreboard({
         </div>
       )}
       {correction.error && <RequestError error={correction.error} />}
+      {gameOrganizer && (
+        <ScoreboardVoice
+          game={game}
+          playerId={playerId}
+          refresh={refresh}
+          enabled={
+            canScore ||
+            (canCorrect &&
+              !!correction.target("undo") &&
+              correction.target("undo")?.label !== "Abandon game")
+          }
+          saved={refreshSaved}
+        />
+      )}
       {canCorrect && correction.retry && (
         <button
           type="button"

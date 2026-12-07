@@ -70,6 +70,7 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
     "competition-events.js",
     "d1-gateway.js",
     "avatar-gateway.js",
+    "speech-gateway.js",
   ];
   const modules = Object.fromEntries(
     await Promise.all(

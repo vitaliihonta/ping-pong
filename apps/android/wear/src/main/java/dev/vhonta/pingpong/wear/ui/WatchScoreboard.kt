@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,14 +43,18 @@ import dev.vhonta.pingpong.scoreboard.WatchCommandKind
 import dev.vhonta.pingpong.scoreboard.WatchGame
 import dev.vhonta.pingpong.scoreboard.WatchPlayer
 import dev.vhonta.pingpong.scoreboard.WatchSnapshot
+import kotlinx.coroutines.launch
 
 @Composable
-internal fun WatchScoreboard(state: WatchScoreboardState) {
+internal fun WatchScoreboard(state: WatchScoreboardState, voice: WatchVoiceState) {
     val game = state.selected
-    BackHandler(enabled = game != null, onBack = state::showOffers)
-
     key(game) {
-        if (game == null) WatchGameOffers(state) else WatchGamePages(game, state)
+        if (game == null) {
+            WatchGameOffers(state)
+        } else {
+            BackHandler { state.showOffers() }
+            WatchGamePages(game, state, voice)
+        }
     }
 }
 
@@ -89,8 +95,10 @@ private fun WatchGameOffers(state: WatchScoreboardState) {
 }
 
 @Composable
-private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState) {
+private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState, voice: WatchVoiceState) {
     val pagerState = rememberPagerState(pageCount = { 2 })
+    val scope = rememberCoroutineScope()
+    val armVoice = rememberVoiceArm(voice, game) { scope.launch { pagerState.scrollToPage(0) } }
     val snapshot = state.snapshot
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -105,10 +113,10 @@ private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState) {
                             StatusText(state.connection ?: "Loading game…", Modifier.fillMaxWidth(0.7f))
                         }
                     } else {
-                        PointsPage(snapshot, state)
+                        PointsPage(snapshot, state, voice)
                     }
                 } else {
-                    ManagementPage(game, snapshot, state)
+                    ManagementPage(game, snapshot, state, voice, armVoice)
                 }
             }
         }
@@ -117,7 +125,7 @@ private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState) {
 }
 
 @Composable
-private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState) {
+private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState, voice: WatchVoiceState) {
     // The viewer is either the game's organizer or its opponent. Keep their sides fixed on both watches.
     val viewerIndex = snapshot.players.indexOfFirst { it.id == snapshot.game.accountId }
     val expectedViewerIndex = if (snapshot.organizer) 0 else 1
@@ -129,16 +137,34 @@ private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState) {
     val colors = MaterialTheme.colorScheme
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(Modifier.fillMaxSize().clip(CircleShape)) {
-            players.forEachIndexed { index, player ->
-                PlayerHalf(
-                    player = player,
-                    background = if (index == 0) colors.primaryContainer else colors.tertiaryContainer,
-                    foreground = if (index == 0) colors.onPrimaryContainer else colors.onTertiaryContainer,
-                    modifier = Modifier.weight(1f),
-                    showPointControl = snapshot.canScore,
-                    enabled = state.canWrite,
-                    onPoint = { state.award(snapshot, player.id) },
+        Box(Modifier.fillMaxSize().clip(CircleShape)) {
+            Row(Modifier.fillMaxSize()) {
+                players.forEachIndexed { index, player ->
+                    PlayerHalf(
+                        player = player,
+                        background = if (index == 0) colors.primaryContainer else colors.tertiaryContainer,
+                        foreground = if (index == 0) colors.onPrimaryContainer else colors.onTertiaryContainer,
+                        modifier = Modifier.weight(1f),
+                        showPointControl = snapshot.canScore,
+                        enabled = state.canWrite,
+                        onPoint = { state.award(snapshot, player.id) },
+                    )
+                }
+            }
+            val voiceStatus = voice.status ?: if (voice.active) {
+                if (voice.preview) "Voice preview" else state.feedback ?: "Voice listening"
+            } else null
+            if (voiceStatus != null) {
+                Text(
+                    voiceStatus,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
+                        .fillMaxWidth(0.66f).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainer)
+                        .padding(horizontal = 8.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -187,7 +213,13 @@ private fun PlayerHalf(
 }
 
 @Composable
-private fun ManagementPage(game: WatchGame, snapshot: WatchSnapshot?, state: WatchScoreboardState) {
+private fun ManagementPage(
+    game: WatchGame,
+    snapshot: WatchSnapshot?,
+    state: WatchScoreboardState,
+    voice: WatchVoiceState,
+    armVoice: (Boolean) -> Unit,
+) {
     val invitation = state.invitation
     val connection = state.connection
     ScalingLazyColumn(
@@ -197,6 +229,18 @@ private fun ManagementPage(game: WatchGame, snapshot: WatchSnapshot?, state: Wat
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         autoCentering = null,
     ) {
+        if (snapshot?.organizer == true) {
+            if (voice.active) {
+                item { ScoreButton("Stop voice", enabled = true, onClick = { voice.stop() }) }
+                item { StatusText(if (voice.preview) "Preview · scores stay unchanged" else "Voice armed") }
+            } else {
+                val canArm = state.voiceGame == game && state.canWrite
+                item { ScoreButton("Arm voice", canArm, detail = "Cloudflare transcription") { armVoice(false) } }
+                item { ScoreButton("Preview commands", canArm) { armVoice(true) } }
+            }
+            voice.status?.let { status -> item { StatusText(status) } }
+            voice.lastHeard?.let { heard -> item { StatusText("Heard “$heard”") } }
+        }
         if (snapshot != null) {
             if (state.pendingGame == game) {
                 item { ScoreButton("Retry same action", state.canRetry, onClick = state::retry) }
@@ -228,7 +272,7 @@ private fun ManagementPage(game: WatchGame, snapshot: WatchSnapshot?, state: Wat
 }
 
 @Composable
-private fun StatusText(text: String, modifier: Modifier = Modifier) {
+internal fun StatusText(text: String, modifier: Modifier = Modifier) {
     Text(
         text, textAlign = TextAlign.Center,
         modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -236,7 +280,7 @@ private fun StatusText(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ScoreButton(label: String, enabled: Boolean, detail: String? = null, onClick: () -> Unit) {
+internal fun ScoreButton(label: String, enabled: Boolean, detail: String? = null, onClick: () -> Unit) {
     FilledTonalButton(
         onClick = onClick,
         enabled = enabled,

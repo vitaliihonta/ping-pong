@@ -22,7 +22,7 @@ import {
   NewCompetitionGame,
 } from "./competition.dto.ts";
 
-function replyWithRevision<T>(
+export function replyWithRevision<T>(
   response: ServerResponse,
   competitionId: string,
   result: { body: T; revision: number | undefined },

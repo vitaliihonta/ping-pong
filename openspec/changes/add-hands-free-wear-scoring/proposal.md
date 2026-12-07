@@ -2,13 +2,14 @@
 
 ## Why
 
-A player holding a paddle should be able to record successive rallies without operating the watch after each point.
+A player holding a paddle should be able to record successive rallies without operating the watch after each point. The native recognizer failed in the first watch trial, where “Point for V” came back as `.4 V`.
 
 ## What Changes
 
-- Arm voice once per game and recognize both point-first and name-first commands in English, Ukrainian and Czech.
-- Use the watch’s native recognition service, resolve names within the active game and acknowledge committed changes.
-- Test hands-free feasibility early on physical watches in all three languages.
+- Arm voice directly from the Wear OS game actions or the web scoreboard. Detect English, Ukrainian or Czech automatically and wait through short pauses within a command.
+- Replace native recognition and the recognizer selector with Whisper on Cloudflare Workers AI. Capture short speech clips on the watch and forward them through the signed-in phone.
+- Interpret natural scoring and undo commands using the two players' profile names. Leave redo on manual controls and defer spoken aliases to the player profile feature.
+- Let the web scoreboard capture clips directly from the browser microphone. Show capture, transcription and command matching in preview on both clients.
 
 ## Capabilities
 
@@ -20,4 +21,4 @@ A player holding a paddle should be able to record successive rallies without op
 
 ## Impact
 
-The feasibility trial can begin independently. Integration uses `add-wear-game-scoreboard` for authenticated actions through the phone. Web and backend consume the same saved points and corrections.
+Wear OS and web own local microphone capture and the armed session. The Android phone relays watch audio and requests through the player's application session. The NestJS container transcribes clips through a private Cloudflare Worker binding and writes validated actions through the existing scoring service. All scoreboards continue to consume saved competition revisions.

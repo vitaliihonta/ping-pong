@@ -16,7 +16,12 @@ export class ApiError extends Error {
 
 export async function request<T>(
   path: string,
-  options: { signal?: AbortSignal; body?: object; photo?: Blob } = {},
+  options: {
+    signal?: AbortSignal;
+    body?: object;
+    photo?: Blob;
+    voice?: Blob;
+  } = {},
 ): Promise<T> {
   const optionsForFetch: RequestInit = {
     redirect: "manual",
@@ -25,6 +30,11 @@ export async function request<T>(
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
       body: options.photo,
+    }),
+    ...(options.voice && {
+      method: "POST",
+      headers: { "Content-Type": "application/vnd.ping-pong.voice" },
+      body: options.voice,
     }),
     ...(options.body && {
       method: "POST",

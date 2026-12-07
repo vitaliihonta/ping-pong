@@ -1,16 +1,21 @@
 # Tasks
 
-## 1. Wear OS feasibility trial
+## 1. Backend and Cloudflare Worker
 
-- [ ] 1.1 Build an isolated native listening trial. Record watch model, OS, provider, available languages and connectivity. Exercise a full game in each language with one activation, realistic rally pauses and wrist lowered.
-- [ ] 1.2 Test both command orders with both players, names with inflection, duplicates and background conversations including “Anna won”. Record missed and false awards, repeated activations, latency and battery change. Review evidence before enabling the integrated mode.
+- [x] 1.1 Verify the private Workers AI gateway with mocked automatic-language Whisper transcription, roster-scoped intent interpretation and natural undo.
+- [x] 1.2 Verify authenticated point and undo preparation, rejection of malformed transcripts, preview isolation, organizer authorization, stale corrections and idempotent saves.
 
-## 2. Wear OS commands
+## 2. Web scoreboard
 
-- [ ] 2.1 Implement per-game arming, locale selection, permission and provider checks. Verify that session loss, unsupported languages and disarming give clear feedback.
-- [ ] 2.2 Implement name resolution, aliases, localized corrections and utterance deduplication. Use fixtures from the trial to verify each intended action and rejection.
+- [x] 2.1 Verify browser microphone capture holds a short intra-command pause and emits the same bounded clips.
+- [x] 2.2 Replace per-game settings with direct arm and preview controls. Verify the web type check, production bundle, and existing competition query refresh.
 
-## 3. Cross-device integration
+## 3. Android phone and Wear OS
 
-- [ ] 3.1 Route accepted voice commands through the same phone bridge as taps. Verify a single saved action per utterance, commit feedback and read-only access for the opponent.
-- [ ] 3.2 On paired physical devices test English, Ukrainian and Czech through a full game. Verify both score commands, undo/redo, manual +1, disconnect recovery and live web/phone agreement; run Wear assembly and lint.
+- [x] 3.1 Relay bounded audio and scoring requests through the Android phone's authenticated application session. Verify the phone compiles and the relay preserves utterance, game and session identity.
+- [x] 3.2 Start voice directly from game actions and hold one second of quiet before sending. Verify release assembly and lint on Android.
+
+## 4. Owner acceptance trials
+
+- [ ] 4.1 In browser preview and live scoring, switch among English, Ukrainian and Czech without rearming. Verify a pause before “one”, natural cancellation, ignored spoken redo, disarming while a transcript is pending, and unchanged manual controls.
+- [ ] 4.2 On paired Android and Wear OS devices, exercise scoring in all three languages with the wrist down. Verify the pause and cancellation cases, manual `+1` and redo, missed and false awards, save latency, battery use, disconnect recovery and agreement across scoreboards.
