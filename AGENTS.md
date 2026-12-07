@@ -2,7 +2,7 @@
 
 Use the repository root for npm, Wrangler, and emulator commands. Use `apps/android` for direct Gradle commands.
 
-Before pushing, translate the author’s notes in the changes being pushed into English, including entries in [Manual TODOs](MANUAL_TODOS.md). Preserve their meaning and checklist status.
+Before pushing, translate the author’s notes in the changes being pushed into English, including entries in [TODO](TODO.md). Preserve their meaning and checklist status.
 
 ## Project map
 
