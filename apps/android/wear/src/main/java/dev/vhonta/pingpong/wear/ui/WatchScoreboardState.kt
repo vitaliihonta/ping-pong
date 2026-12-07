@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -47,6 +48,8 @@ internal class WatchScoreboardState(
         private set
     var busy by mutableStateOf(false)
         private set
+    var switchHandsVisible by mutableStateOf(false)
+        private set
 
     private var phoneId: String? = null
     private var accountId by mutableStateOf<String?>(null)
@@ -58,6 +61,7 @@ internal class WatchScoreboardState(
     private var highestViewedPoints = 0L
     private var poll: Job? = null
     private var action: Job? = null
+    private var switchHandsTimer: Job? = null
     private var stopListening: (() -> Unit)? = null
     private val refresh = Channel<Unit>(Channel.CONFLATED)
 
@@ -74,6 +78,22 @@ internal class WatchScoreboardState(
     val voicePhoneId get() = phoneId.takeIf { voiceGame != null }
 
     fun refreshVoiceScore() { refresh.trySend(Unit) }
+
+    private fun showSwitchHands() {
+        switchHandsTimer?.cancel()
+        switchHandsVisible = true
+        announceSwitchHands()
+        switchHandsTimer = scope.launch {
+            delay(3_000)
+            switchHandsVisible = false
+        }
+    }
+
+    private fun clearSwitchHands() {
+        switchHandsTimer?.cancel()
+        switchHandsVisible = false
+        stopSwitchHands()
+    }
 
     fun start() {
         if (poll?.isActive == true) return
@@ -99,7 +119,7 @@ internal class WatchScoreboardState(
 
     fun stop() {
         generation++
-        stopSwitchHands()
+        clearSwitchHands()
         poll?.cancel()
         action?.cancel()
         stopListening?.invoke()
@@ -111,6 +131,7 @@ internal class WatchScoreboardState(
     fun select(game: WatchGame) {
         if (busy || game.accountId != accountId || connection != null) return
         generation++
+        clearSwitchHands()
         selected = game
         snapshot = null
         highestViewedPoints = 0L
@@ -123,7 +144,7 @@ internal class WatchScoreboardState(
     fun showOffers() {
         if (busy) return
         generation++
-        stopSwitchHands()
+        clearSwitchHands()
         selected = null
         snapshot = null
         viewRevision = null
@@ -183,9 +204,9 @@ internal class WatchScoreboardState(
                 connection = null
                 val totalPoints = saved.players.sumOf { it.score }
                 if (saved.result != null) {
-                    stopSwitchHands()
+                    clearSwitchHands()
                 } else if (followingGame && saved.switchHands && totalPoints > highestViewedPoints) {
-                    announceSwitchHands()
+                    showSwitchHands()
                 }
                 highestViewedPoints = maxOf(highestViewedPoints, totalPoints)
                 val unconfirmed = pending
@@ -195,7 +216,7 @@ internal class WatchScoreboardState(
                 }
             }
             "missing", "rejected" -> {
-                stopSwitchHands()
+                clearSwitchHands()
                 snapshot = null
                 if (pending?.command?.game == game) clearPending()
                 connection = "This game is unavailable on the watch."
@@ -365,7 +386,7 @@ internal class WatchScoreboardState(
     }
 
     private fun disconnected() {
-        stopSwitchHands()
+        clearSwitchHands()
         if (connection == null && pending != null) reconcile = true
         connection = if (snapshot == null) "Could not reach the phone" else "Phone disconnected. Score may be out of date."
         if (selected == null) {
@@ -375,7 +396,7 @@ internal class WatchScoreboardState(
     }
 
     private fun clearAccount() {
-        stopSwitchHands()
+        clearSwitchHands()
         accountId = null
         selected = null
         snapshot = null

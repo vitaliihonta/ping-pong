@@ -22,6 +22,8 @@ internal enum class VoiceActivity(val description: String) {
     Listening("Listening for a command"),
     Recording("Recording a command"),
     Waiting("Waiting for a response"),
+    Failed("Voice command failed. Try again."),
+    Unconfirmed("Save unconfirmed. Check the score."),
 }
 
 internal class WatchVoiceState(
@@ -32,6 +34,7 @@ internal class WatchVoiceState(
     private val isWatchLocked: () -> Boolean,
     private val suppressCapture: () -> Boolean,
     private val onSaved: () -> Unit,
+    private val onTryAgain: () -> Unit,
 ) {
     private class Session(
         val game: WatchGame,
@@ -47,9 +50,12 @@ internal class WatchVoiceState(
 
     private var session by mutableStateOf<Session?>(null)
     private var listening: Job? = null
+    private var feedbackActivity by mutableStateOf<VoiceActivity?>(null)
+    private var feedbackTimer: Job? = null
     val active get() = session != null
     val preview get() = session?.preview == true
-    val activity get() = session?.let { if (it.waiting) VoiceActivity.Waiting else it.captureActivity }
+    val activity get() = if (session?.waiting == true) VoiceActivity.Waiting
+        else feedbackActivity ?: session?.captureActivity
     var status by mutableStateOf<String?>(null)
         private set
     var lastHeard by mutableStateOf<String?>(null)
@@ -65,6 +71,7 @@ internal class WatchVoiceState(
         scope.launch {
             snapshotFlow { scoreboard.selected }.collect {
                 if (session == null) {
+                    clearFeedback()
                     status = null
                     lastHeard = null
                 }
@@ -85,6 +92,7 @@ internal class WatchVoiceState(
         }
 
         val current = Session(game, phoneId, preview)
+        clearFeedback()
         session = current
         status = "Opening microphone…"
         lastHeard = null
@@ -103,6 +111,7 @@ internal class WatchVoiceState(
                 stop("Allow microphone access to use voice scoring.")
             } catch (_: Exception) {
                 stop("Could not capture speech from the watch microphone.")
+                retryFeedback(current)
             }
         }
         return true
@@ -112,16 +121,20 @@ internal class WatchVoiceState(
         when (event) {
             WatchCapture.Ready -> {
                 current.captureActivity = VoiceActivity.Listening
-                status = "Listening…"
+                if (feedbackActivity == null) status = "Listening…"
             }
             WatchCapture.Speech -> {
+                clearFeedback()
                 current.captureActivity = VoiceActivity.Recording
                 current.historyVersion = scoreboard.snapshot?.historyVersion ?: 0L
                 if (current.request?.isActive != true) status = "Speech detected…"
             }
             WatchCapture.Discarded -> {
                 current.captureActivity = VoiceActivity.Listening
-                if (current.request?.isActive != true) status = "Say one short command at a time."
+                if (current.request?.isActive != true) {
+                    status = "Say one short command at a time."
+                    retryFeedback(current)
+                }
             }
             is WatchCapture.Clip -> {
                 current.captureActivity = VoiceActivity.Listening
@@ -155,9 +168,14 @@ internal class WatchVoiceState(
             if (current.preview) lastHeard = reply.optString("transcript").takeIf { it.isNotBlank() }
             status = when (reply.optString("status")) {
                 "preview" -> reply.optString("label")
-                "unclear" -> "Say who scored or say “cancel”."
-                "ineligible" -> "That score change is unavailable."
-                "rejected" -> reply.optString("message").ifBlank { "Command rejected. Try again." }
+                "unclear", "ineligible", "rejected" -> {
+                    retryFeedback(current)
+                    when (reply.optString("status")) {
+                        "unclear" -> "Say who scored or say “cancel”."
+                        "ineligible" -> "That score change is unavailable."
+                        else -> reply.optString("message").ifBlank { "Command rejected. Try again." }
+                    }
+                }
                 "ready" -> {
                     if (current.preview) return
                     saving = true
@@ -170,15 +188,19 @@ internal class WatchVoiceState(
                             onSaved()
                             "${reply.optString("label")} · Saved"
                         }
-                        saved.optString("status") == "rejected" -> saved.optString("message")
+                        saved.optString("status") == "rejected" -> {
+                            retryFeedback(current)
+                            saved.optString("message").ifBlank { "Command rejected. Try again." }
+                        }
                         else -> {
-                            stop(saved.optString("message").ifBlank { "Save unconfirmed. Check the score before repeating." })
+                            failed(current, saving = true)
                             return
                         }
                     }
                 }
                 else -> {
                     stop(reply.optString("message").ifBlank { "Could not reach Whisper through the phone." })
+                    retryFeedback(current)
                     return
                 }
             }
@@ -193,11 +215,38 @@ internal class WatchVoiceState(
 
     private fun failed(current: Session, saving: Boolean) {
         if (saving) scoreboard.refreshVoiceScore()
-        if (session === current) stop(if (saving) "Save unconfirmed. Check the score before repeating."
-            else "Could not send speech through the paired phone.")
+        if (session !== current) return
+        if (saving) {
+            stop("Save unconfirmed. Check the score before repeating.")
+            showFeedback(VoiceActivity.Unconfirmed)
+        } else {
+            stop("Could not send speech through the paired phone.")
+            retryFeedback(current)
+        }
+    }
+
+    private fun retryFeedback(current: Session) {
+        if (current.preview || scoreboard.selected != current.game || isWatchLocked()) return
+        showFeedback(VoiceActivity.Failed)
+        onTryAgain()
+    }
+
+    private fun showFeedback(activity: VoiceActivity) {
+        clearFeedback()
+        feedbackActivity = activity
+        feedbackTimer = scope.launch {
+            delay(1_400)
+            feedbackActivity = null
+        }
+    }
+
+    private fun clearFeedback() {
+        feedbackTimer?.cancel()
+        feedbackActivity = null
     }
 
     fun stop(message: String = "Voice off") {
+        clearFeedback()
         val current = session ?: return
         session = null
         current.request?.cancel()
