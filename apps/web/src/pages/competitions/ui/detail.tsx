@@ -201,6 +201,44 @@ function EndCompetition({
   );
 }
 
+function CompetitionRoster({ competition }: { competition: Competition }) {
+  const wins = new Map<string, number>();
+  for (const game of competition.games) {
+    if (game.status === "finished") {
+      wins.set(game.winnerId, (wins.get(game.winnerId) ?? 0) + 1);
+    }
+  }
+  return (
+    <section aria-label="Roster" className="panel space-y-2">
+      <h2 className="text-lg font-semibold">Roster</h2>
+      <ul className="grid gap-3 sm:grid-cols-2">
+        {competition.roster.map((player) => {
+          const count = wins.get(player.id) ?? 0;
+          return (
+            <li className="flex min-w-0 items-center gap-2" key={player.id}>
+              <Avatar player={player} />
+              <div className="min-w-0 wrap-anywhere">
+                <p>
+                  {player.displayName}
+                  {player.id === competition.organizer.id && (
+                    <span className="text-sm text-muted-foreground">
+                      {" "}
+                      · Organizer
+                    </span>
+                  )}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {count} {count === 1 ? "win" : "wins"}
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function CompetitionDetail({ playerId }: { playerId: string }) {
   return (
     <CompetitionView
@@ -233,25 +271,7 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
                 playerId={playerId}
               />
             )}
-          <section aria-label="Roster" className="panel space-y-2">
-            <h2 className="text-lg font-semibold">Roster</h2>
-            <ul className="grid gap-1 sm:grid-cols-2">
-              {competition.roster.map((player) => (
-                <li
-                  className="flex min-w-0 items-center gap-2 wrap-anywhere"
-                  key={player.id}
-                >
-                  <Avatar player={player} /> {player.displayName}
-                  {player.id === competition.organizer.id && (
-                    <span className="text-sm text-muted-foreground">
-                      {" "}
-                      · Organizer
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
+          <CompetitionRoster competition={competition} />
           <section aria-label="Games" className="space-y-3">
             <h2 className="text-lg font-semibold">Games</h2>
             {competition.games.length === 0 ? (

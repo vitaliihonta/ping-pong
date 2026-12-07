@@ -202,12 +202,21 @@ internal fun CompetitionDetailScreen(
         }
     }
     Text("Roster", style = MaterialTheme.typography.titleMedium)
+    val wins = remember(competition.games) {
+        competition.games.mapNotNull { game ->
+            game.winnerId.takeIf { game.status == CompetitionGameStatus.Finished }
+        }.groupingBy { it }.eachCount()
+    }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             summary.roster.forEach { player ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PlayerAvatar(loadAvatar, player)
-                    Text(if (player.id == summary.organizer.id) "${player.displayName} · Organizer" else player.displayName)
+                    Column(Modifier.weight(1f)) {
+                        Text(if (player.id == summary.organizer.id) "${player.displayName} · Organizer" else player.displayName)
+                        val count = wins[player.id] ?: 0
+                        Text(if (count == 1) "1 win" else "$count wins", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
