@@ -179,7 +179,7 @@ private fun Modifier.voiceRing(activity: VoiceActivity?): Modifier {
         }
         drawCircle(
             color = Color(color),
-            radius = size.minDimension / 2 - 6.dp.toPx(),
+            radius = size.minDimension / 2 - 4.dp.toPx(),
             style = Stroke(width = 3.dp.toPx(), pathEffect = pattern),
         )
     }
@@ -208,7 +208,7 @@ private fun PlayerHalf(
     val score = player.score.toString()
 
     Column(
-        modifier = modifier.fillMaxSize().background(background).then(input).padding(horizontal = 10.dp),
+        modifier = modifier.fillMaxSize().background(background).then(input).padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
