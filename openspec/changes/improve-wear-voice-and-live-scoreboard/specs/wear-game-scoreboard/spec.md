@@ -32,6 +32,7 @@ While either participant is viewing a live game on a connected Wear OS watch, th
 
 - **WHEN** a game to 11 reaches 1–1 or a game to 21 reaches 3–2 while the watch is following the game
 - **THEN** the watch plays one short cue and pulses the scoreboard edge without obscuring the score, including for a participant who cannot score
+- **AND** the cue follows the Uchiha design system
 
 #### Scenario: The same boundary is seen again
 

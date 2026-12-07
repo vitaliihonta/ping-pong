@@ -130,7 +130,7 @@ Wear OS SHALL disclose cloud transcription and obtain opt-in before automatic ca
 
 ### Requirement: Show voice activity around the Wear OS scoreboard
 
-While voice scoring listens on Wear OS, the points page SHALL use a scoreboard-edge glow to distinguish listening, recording, and waiting. Brightness, pulse, and accessible status SHALL convey changes without relying on color alone. Actionable errors SHALL be available to assistive technology and on the actions page. Routine state text stays off the points page.
+While voice scoring listens on Wear OS, the points page SHALL use a scoreboard-edge glow to distinguish listening, recording, and waiting. Wear voice cues, status, consent, and controls SHALL follow the Uchiha design system. Brightness, pulse, and accessible status SHALL convey changes without relying on color alone. Actionable errors SHALL be available to assistive technology and on the actions page. Routine state text stays off the points page.
 
 #### Scenario: An armed session hears a command
 

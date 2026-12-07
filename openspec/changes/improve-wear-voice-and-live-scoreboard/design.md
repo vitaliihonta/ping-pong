@@ -47,6 +47,8 @@ Before handing off a save, retain the scoped utterance ID across a watch restart
 
 ### Render two independent Wear cues
 
+Use the existing Wear `UchihaTheme` and generated Uchiha design tokens for the cue colors, typography, shapes, controls, and status treatments. Derive the glows from the existing semantic palette. If a shared token is needed, update `design/uchiha/tokens.json` and regenerate both platform outputs. Check the visuals on a round display against the themed scoreboard and actions page.
+
 Use the existing saved-score switch-hands boundary decision for both speech and the three-second visual cue. Keep the visual cue independent of speech engine success and separate from the voice glow so a switch-hands reminder remains visible when recording, waiting, or muted. Keep score and controls legible, with a stable treatment and semantics when animations are disabled.
 
 Render voice activity from a single state via the system's animation setting. Reuse local speech and capture suppression for “Try again” and switch-hands playback so the recognizer cannot hear the watch itself. A clip rejected before save can request a fresh command. An uncertain save receives “Check the score” feedback and follows reconciliation. Clear visual and audio cues on their deadlines or if the selected game loses scope.

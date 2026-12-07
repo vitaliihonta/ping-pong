@@ -8,6 +8,7 @@ Rally scoring on Wear OS should stay ready between points and make recording, fa
 
 - Add a three-second Wear scoreboard pulse to the existing switch-hands cue, including a steady highlight when animations are disabled.
 - Replace the Wear voice ring with a steady listening glow, a brighter pulsing recording glow, and a dim steady waiting glow. Give recoverable failures a brief visual and spoken retry cue and distinguish an unconfirmed save.
+- Match all Wear visuals to the Uchiha design system, including scoreboard cues, voice states, and consent and mute controls.
 - Replace per-game Wear arming with one-time consent and automatic listening in eligible organizer views. Resume after recoverable interruptions once the same game is validated. Keep a mute control, signed-in game scope, and explicit voice activation on the web.
 - Correlate voice capture, phone relay, recognition, and save outcomes without retaining audio or transcripts. Verify interrupted capture separately from successfully saved scores that appear late.
 - Reduce the time to open a Wear game and display a confirmed manual or voice score by avoiding redundant phone discovery and full competition reads.

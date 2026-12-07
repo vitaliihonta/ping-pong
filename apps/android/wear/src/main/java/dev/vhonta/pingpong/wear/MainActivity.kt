@@ -14,8 +14,8 @@ import androidx.lifecycle.lifecycleScope
 import dev.vhonta.pingpong.wear.data.InvitationPhoneClient
 import dev.vhonta.pingpong.wear.data.PendingWatchCommandStore
 import dev.vhonta.pingpong.wear.data.ScoreboardPhoneClient
-import dev.vhonta.pingpong.wear.data.SwitchHandsCue
 import dev.vhonta.pingpong.wear.data.WatchAudioCapture
+import dev.vhonta.pingpong.wear.data.WatchSpeechCue
 import dev.vhonta.pingpong.wear.data.WatchVoicePhoneClient
 import dev.vhonta.pingpong.wear.ui.WatchScoreboard
 import dev.vhonta.pingpong.wear.ui.WatchScoreboardState
@@ -23,19 +23,20 @@ import dev.vhonta.pingpong.wear.ui.WatchVoiceState
 import dev.vhonta.pingpong.wear.ui.theme.UchihaTheme
 
 class MainActivity : ComponentActivity() {
-    private val switchHands by lazy { SwitchHandsCue(applicationContext, ::vibrateSwitchHands) }
+    private val speech by lazy { WatchSpeechCue(applicationContext, ::vibrateSwitchHands) }
     private val scoreboard by lazy {
         WatchScoreboardState(
             lifecycleScope, ScoreboardPhoneClient(applicationContext), InvitationPhoneClient(applicationContext),
             PendingWatchCommandStore(applicationContext),
-            announceSwitchHands = switchHands::play, stopSwitchHands = switchHands::stop,
+            announceSwitchHands = speech::switchHands, stopSwitchHands = speech::stop,
         )
     }
     private val voice by lazy {
         val keyguard = getSystemService(KeyguardManager::class.java)
         WatchVoiceState(lifecycleScope, scoreboard, WatchAudioCapture(), WatchVoicePhoneClient(applicationContext),
             isWatchLocked = { keyguard?.isDeviceLocked == true },
-            suppressCapture = { switchHands.suppressCapture }, onSaved = ::confirmVoiceScore)
+            suppressCapture = { speech.suppressCapture }, onSaved = ::confirmVoiceScore,
+            onTryAgain = speech::tryAgain)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,7 +63,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        switchHands.close()
+        speech.close()
         super.onDestroy()
     }
 

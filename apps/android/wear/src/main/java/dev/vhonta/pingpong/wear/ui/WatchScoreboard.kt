@@ -19,16 +19,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -47,7 +43,6 @@ import dev.vhonta.pingpong.scoreboard.WatchCommandKind
 import dev.vhonta.pingpong.scoreboard.WatchGame
 import dev.vhonta.pingpong.scoreboard.WatchPlayer
 import dev.vhonta.pingpong.scoreboard.WatchSnapshot
-import dev.vhonta.pingpong.theme.UchihaTokens
 import kotlinx.coroutines.launch
 
 @Composable
@@ -142,7 +137,7 @@ private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState, voi
     val colors = MaterialTheme.colorScheme
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Box(Modifier.fillMaxSize().clip(CircleShape).voiceRing(voice.activity)) {
+        Box(Modifier.fillMaxSize().clip(CircleShape).scoreboardCues(voice.activity, state.switchHandsVisible)) {
             Row(Modifier.fillMaxSize()) {
                 players.forEachIndexed { index, player ->
                     PlayerHalf(
@@ -157,31 +152,6 @@ private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState, voi
                 }
             }
         }
-    }
-}
-
-private fun Modifier.voiceRing(activity: VoiceActivity?): Modifier {
-    if (activity == null) return this
-    return semantics {
-        stateDescription = activity.description
-        liveRegion = LiveRegionMode.Polite
-    }.drawWithContent {
-        drawContent()
-        val color = when (activity) {
-            VoiceActivity.Listening -> UchihaTokens.open
-            VoiceActivity.Recording -> UchihaTokens.live
-            VoiceActivity.Waiting -> UchihaTokens.finished
-        }
-        val pattern = when (activity) {
-            VoiceActivity.Listening -> PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()))
-            VoiceActivity.Recording -> null
-            VoiceActivity.Waiting -> PathEffect.dashPathEffect(floatArrayOf(16.dp.toPx(), 6.dp.toPx()))
-        }
-        drawCircle(
-            color = Color(color),
-            radius = size.minDimension / 2 - 4.dp.toPx(),
-            style = Stroke(width = 3.dp.toPx(), pathEffect = pattern),
-        )
     }
 }
 

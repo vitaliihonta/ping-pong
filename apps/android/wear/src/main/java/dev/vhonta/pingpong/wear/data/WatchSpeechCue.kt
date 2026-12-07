@@ -10,7 +10,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
-internal class SwitchHandsCue(context: Context, private val vibrate: () -> Unit) {
+internal class WatchSpeechCue(context: Context, private val vibrateSwitchHands: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val audio = context.getSystemService(AudioManager::class.java)
     private var engine: TextToSpeech? = runCatching {
@@ -19,6 +19,7 @@ internal class SwitchHandsCue(context: Context, private val vibrate: () -> Unit)
     private var ready = false
     private var sequence = 0L
     private var activeUtterance: String? = null
+    private var announcingSwitchHands = false
     @Volatile private var captureHeldUntil = 0L
 
     val suppressCapture get() = SystemClock.elapsedRealtime() < captureHeldUntil
@@ -43,16 +44,23 @@ internal class SwitchHandsCue(context: Context, private val vibrate: () -> Unit)
         }) == TextToSpeech.SUCCESS
     }
 
-    fun play() {
+    fun switchHands() = play("Switch hands", switchHands = true)
+
+    fun tryAgain() {
+        if (activeUtterance == null) play("Try again", switchHands = false)
+    }
+
+    private fun play(message: String, switchHands: Boolean) {
         val speech = engine
         if (speech == null || !ready || audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).isNullOrEmpty()) {
-            vibrate()
+            if (switchHands) vibrateSwitchHands()
             return
         }
-        val id = "switch-hands-${++sequence}"
+        val id = "watch-cue-${++sequence}"
         activeUtterance = id
+        announcingSwitchHands = switchHands
         captureHeldUntil = Long.MAX_VALUE
-        if (speech.speak("Switch hands", TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
+        if (speech.speak(message, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
             complete(id, failed = true)
             return
         }
@@ -63,7 +71,7 @@ internal class SwitchHandsCue(context: Context, private val vibrate: () -> Unit)
         if (activeUtterance != id) return
         activeUtterance = null
         captureHeldUntil = SystemClock.elapsedRealtime() + 250
-        if (failed) vibrate()
+        if (failed && announcingSwitchHands) vibrateSwitchHands()
     }
 
     fun stop() {
