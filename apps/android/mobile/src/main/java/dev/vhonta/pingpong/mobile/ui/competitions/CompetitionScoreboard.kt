@@ -66,9 +66,9 @@ import dev.vhonta.pingpong.mobile.data.competitions.CorrectionDirection
 import dev.vhonta.pingpong.mobile.data.players.Player
 import dev.vhonta.pingpong.mobile.ui.players.PlayerAvatar
 import dev.vhonta.pingpong.mobile.ui.theme.StatusBadge
-import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
 import dev.vhonta.pingpong.mobile.ui.theme.badge
 import dev.vhonta.pingpong.mobile.ui.theme.playerTint
+import dev.vhonta.pingpong.theme.UchihaTokens
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.util.Locale

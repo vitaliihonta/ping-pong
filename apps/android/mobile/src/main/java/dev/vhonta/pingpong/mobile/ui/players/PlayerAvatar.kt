@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.vhonta.pingpong.mobile.data.players.Player
-import dev.vhonta.pingpong.mobile.ui.theme.UchihaTokens
+import dev.vhonta.pingpong.theme.UchihaTokens
 
 @Composable
 internal fun PlayerAvatar(loadAvatar: suspend (String) -> Bitmap?, player: Player, size: Dp = 32.dp) {

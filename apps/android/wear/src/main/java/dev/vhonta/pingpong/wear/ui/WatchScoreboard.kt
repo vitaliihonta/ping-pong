@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
@@ -34,7 +33,8 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.pager.VerticalPager
 import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.AnimatedPage
-import androidx.wear.compose.material3.FilledTonalButton
+import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.PagerScaffoldDefaults
 import androidx.wear.compose.material3.Text
@@ -43,6 +43,7 @@ import dev.vhonta.pingpong.scoreboard.WatchCommandKind
 import dev.vhonta.pingpong.scoreboard.WatchGame
 import dev.vhonta.pingpong.scoreboard.WatchPlayer
 import dev.vhonta.pingpong.scoreboard.WatchSnapshot
+import dev.vhonta.pingpong.theme.UchihaTokens
 import kotlinx.coroutines.launch
 
 @Composable
@@ -78,12 +79,12 @@ private fun WatchGameOffers(state: WatchScoreboardState) {
         }
         if (created != null && connection == null) {
             item { StatusText("Game you started") }
-            item { ScoreButton("View game", enabled = !state.busy) { state.select(created) } }
+            item { ScoreButton("View game", enabled = !state.busy, prominent = true) { state.select(created) } }
         }
         if (invitation != null && (connection == null || invitation.game == null)) {
             item { StatusText(invitation.name?.let { "Invitation to $it" } ?: "Game invitation") }
             if (invitation.game != null && connection == null) {
-                item { ScoreButton("View game", enabled = !state.busy) { state.select(invitation.game) } }
+                item { ScoreButton("View game", enabled = !state.busy, prominent = true) { state.select(invitation.game) } }
             }
             item { ScoreButton("Open on phone", enabled = !state.busy) { state.openOnPhone(invitation) } }
         }
@@ -142,8 +143,8 @@ private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState, voi
                 players.forEachIndexed { index, player ->
                     PlayerHalf(
                         player = player,
-                        background = if (index == 0) colors.primaryContainer else colors.tertiaryContainer,
-                        foreground = if (index == 0) colors.onPrimaryContainer else colors.onTertiaryContainer,
+                        background = if (index == 0) colors.primary else colors.background,
+                        foreground = if (index == 0) colors.onPrimary else colors.onBackground,
                         modifier = Modifier.weight(1f),
                         showPointControl = snapshot.canScore,
                         enabled = state.canWrite,
@@ -155,12 +156,15 @@ private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState, voi
                 if (voice.preview) "Voice preview" else state.feedback ?: "Voice listening"
             } else null
             if (voiceStatus != null) {
+                val background = if (voice.active) Color(UchihaTokens.live) else colors.surfaceContainer
+                val foreground = if (voice.active) Color(UchihaTokens.liveText) else colors.onSurface
                 Text(
                     voiceStatus,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
-                        .fillMaxWidth(0.66f).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainer)
-                        .padding(horizontal = 8.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                    color = colors.onSurface,
+                        .fillMaxWidth(0.66f).background(background, MaterialTheme.shapes.medium)
+                        .padding(horizontal = UchihaTokens.spaceSmall.dp, vertical = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = foreground,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -231,11 +235,15 @@ private fun ManagementPage(
     ) {
         if (snapshot?.organizer == true) {
             if (voice.active) {
-                item { ScoreButton("Stop voice", enabled = true, onClick = { voice.stop() }) }
+                item { ScoreButton("Stop voice", enabled = true, prominent = true) { voice.stop() } }
                 item { StatusText(if (voice.preview) "Preview · scores stay unchanged" else "Voice armed") }
             } else {
                 val canArm = state.voiceGame == game && state.canWrite
-                item { ScoreButton("Arm voice", canArm, detail = "Cloudflare transcription") { armVoice(false) } }
+                item {
+                    ScoreButton("Arm voice", canArm, detail = "Cloudflare transcription", prominent = true) {
+                        armVoice(false)
+                    }
+                }
                 item { ScoreButton("Preview commands", canArm) { armVoice(true) } }
             }
             voice.status?.let { status -> item { StatusText(status) } }
@@ -280,11 +288,25 @@ internal fun StatusText(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun ScoreButton(label: String, enabled: Boolean, detail: String? = null, onClick: () -> Unit) {
-    FilledTonalButton(
+internal fun ScoreButton(
+    label: String,
+    enabled: Boolean,
+    detail: String? = null,
+    prominent: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Button(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (prominent) colors.primary else colors.surfaceContainer,
+            contentColor = if (prominent) colors.onPrimary else colors.onSurface,
+            disabledContainerColor = colors.onBackground.copy(alpha = 0.12f),
+            disabledContentColor = colors.onBackground.copy(alpha = 0.65f),
+        ),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
