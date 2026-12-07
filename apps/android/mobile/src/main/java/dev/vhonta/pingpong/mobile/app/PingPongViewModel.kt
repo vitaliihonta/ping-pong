@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vhonta.pingpong.mobile.data.invitations.InvitationWatchHandoff
 import dev.vhonta.pingpong.mobile.data.network.ApiFailure
+import dev.vhonta.pingpong.mobile.data.players.ProfileUpdate
 import dev.vhonta.pingpong.mobile.ui.RequestState
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionDestination
 import dev.vhonta.pingpong.mobile.ui.competitions.CompetitionScreenState
@@ -104,7 +105,10 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
         if (page == Page.Competitions || page == Page.Players) competition.leaveDetail()
         when (page) {
             Page.Competitions -> loadCompetitions()
-            Page.Players -> directory.load()
+            Page.Players -> {
+                session.loadProfile()
+                if (session.account?.player != null) directory.load()
+            }
             Page.CompetitionDetail, Page.Scoreboard -> Unit
         }
     }
@@ -116,6 +120,15 @@ internal class PingPongViewModel(application: Application) : AndroidViewModel(ap
     fun saveAvatar(photo: ByteArray?) = requests.run(fallback = "Could not update your photo. Try again.") {
         directory.saveAvatar(photo)
     }
+
+    fun saveProfile(ownerId: String, update: ProfileUpdate, onSaved: () -> Unit) =
+        requests.run(fallback = "Could not update your profile. Try again.") {
+            val saved = session.updatePlayerProfile(ownerId, update)
+            directory.replacePlayer(saved)
+            onSaved()
+            directory.load()
+            competition.load()
+        }
 
     fun updateForeground(active: Boolean) {
         competition.updateForeground(active)

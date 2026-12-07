@@ -1,5 +1,6 @@
 import {
   DummyDriver,
+  type Generated,
   Kysely,
   SqliteAdapter,
   SqliteIntrospector,
@@ -10,6 +11,7 @@ export interface PlayerRow {
   id: string;
   email: string;
   display_name: string;
+  aliases: Generated<string>;
   created_at: string;
   avatar_key?: string | null;
 }

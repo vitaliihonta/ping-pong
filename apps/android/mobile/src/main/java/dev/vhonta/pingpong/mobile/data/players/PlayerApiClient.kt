@@ -12,13 +12,13 @@ internal class PlayerApiClient(private val token: String) {
         val response = request("me")
         val profile = response.optJSONObject("player")
         return if (profile == null) Account(response.getString("email"), null)
-        else Account(profile.getString("email"), profile.toPlayer())
+        else profile.toAccount()
     }
 
     fun register(email: String, name: String): Account {
         val body = JSONObject().put("email", email).put("displayName", name)
         val profile = request("players", body).getJSONObject("player")
-        return Account(profile.getString("email"), profile.toPlayer())
+        return profile.toAccount()
     }
 
     fun players(): List<Player> = request("players").getJSONArray("players").objects { it.toPlayer() }
@@ -60,3 +60,8 @@ internal fun JSONObject.toPlayer() = Player(
     getString("displayName"),
     optString("avatarUrl").takeIf { it.matches(avatarPath) },
 )
+
+internal fun JSONObject.toAccount(): Account {
+    val aliases = optJSONArray("aliases")?.let { List(it.length(), it::getString) }.orEmpty()
+    return Account(getString("email"), toPlayer(), aliases)
+}

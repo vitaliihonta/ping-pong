@@ -81,6 +81,10 @@ internal class PlayerDirectoryState(
     suspend fun saveAvatar(photo: ByteArray?) {
         val saved = session.authenticated { repository.saveAvatar(it, photo) }
         session.updateProfile(saved)
+        replacePlayer(saved)
+    }
+
+    fun replacePlayer(saved: Player) {
         players = players?.map { if (it.id == saved.id) saved else it }
     }
 

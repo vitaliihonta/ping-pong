@@ -287,6 +287,24 @@ async function migrateSchema(database, through) {
   for (const file of files.slice(0, count)) await migrate(database, file);
 }
 
+test("the alias migration gives existing profiles an empty list", async (t) => {
+  const database = await openLocalDatabase(t);
+  await migrateSchema(database, "0011_game_event_history.sql");
+  await database
+    .prepare(
+      "INSERT INTO players (id, email, display_name, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(randomUUID(), "existing@example.com", "Existing Player", "now")
+    .run();
+  await migrate(database, "0012_player_aliases.sql");
+  const [player] = await executeLocally(
+    database,
+    queries.selectFrom("players").selectAll().compile(),
+  );
+  assert.equal(player.display_name, "Existing Player");
+  assert.deepEqual(JSON.parse(player.aliases), []);
+});
+
 test("the game history cutover clears competitions and preserves players and friendships", async (t) => {
   const database = await openLocalDatabase(t);
   await migrateSchema(database, "0010_application_session_recovery.sql");
@@ -545,18 +563,19 @@ test("NestJS player and competition API persists and authorizes requests through
   let transcription = "Point for Sam, please";
   let interpretation = { command: "none", playerId: null };
   let voiceClips = 0;
+  let voiceRoster;
   t.mock.method(globalThis, "fetch", (url, options) => {
     if (url === `http://${speechHostname}/transcribe`) {
       voiceClips++;
       return fetchSpeech(new Request(url, options), {
-        async run(model) {
-          return model === "@cf/openai/whisper-large-v3-turbo"
-            ? { text: transcription }
-            : {
-                choices: [
-                  { message: { content: JSON.stringify(interpretation) } },
-                ],
-              };
+        async run(model, input) {
+          if (model === "@cf/openai/whisper-large-v3-turbo") {
+            return { text: transcription };
+          }
+          voiceRoster = JSON.parse(input.messages[1].content).players;
+          return {
+            choices: [{ message: { content: JSON.stringify(interpretation) } }],
+          };
         },
       });
     }
@@ -671,7 +690,13 @@ test("NestJS player and competition API persists and authorizes requests through
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   );
   assert.deepEqual(profile, {
-    player: { id: alexId, displayName: "Alex", avatarUrl: null, email: alex },
+    player: {
+      id: alexId,
+      displayName: "Alex",
+      avatarUrl: null,
+      email: alex,
+      aliases: [],
+    },
   });
   assert.deepEqual(await registration(alex, "Changed", 200), profile);
   assert.deepEqual(await request("me", { email: alex }), profile);
@@ -683,6 +708,63 @@ test("NestJS player and competition API persists and authorizes requests through
   } = await registration(pat, "Pat");
   const creator = { id: alexId, displayName: "Alex", avatarUrl: null };
   const opponent = { id: samId, displayName: "Sam", avatarUrl: null };
+  await request("me/profile", {
+    data: { displayName: "Changed" },
+    status: 401,
+  });
+  await request("me/profile", {
+    email: "unregistered@example.com",
+    data: { displayName: "Changed" },
+    status: 403,
+    code: "REGISTRATION_REQUIRED",
+  });
+  const aliases = ["Леся", "Lex", "Álex", "AX", "Olesya"];
+  const withAliases = await request("me/profile", {
+    email: alex,
+    data: { aliases: aliases.map((alias) => ` ${alias} `) },
+  });
+  assert.deepEqual(withAliases, { player: { ...profile.player, aliases } });
+  for (const data of [
+    {},
+    { displayName: "  " },
+    { displayName: null },
+    { displayName: "a".repeat(161) },
+    { aliases: null },
+    { aliases: "Lex" },
+    { aliases: [" "] },
+    { aliases: ["a".repeat(41)] },
+    { aliases: [42] },
+    { aliases: ["Lex", "LEX "] },
+    { aliases: ["Álex", "A\u0301lex"] },
+    { aliases: [...aliases, "Six"] },
+    { playerId: samId, displayName: "Changed" },
+  ]) {
+    await request("me/profile", {
+      email: alex,
+      data,
+      status: 400,
+      code: "INVALID_INPUT",
+    });
+  }
+  assert.deepEqual(await request("me", { email: alex }), withAliases);
+  assert.deepEqual(
+    await request("me/profile", {
+      email: alex,
+      data: { displayName: " Alex Updated " },
+    }),
+    { player: { ...withAliases.player, displayName: "Alex Updated" } },
+  );
+  const publicProfile = (await request("players", { email: sam })).players.find(
+    ({ id }) => id === alexId,
+  );
+  assert.deepEqual(publicProfile, { ...creator, displayName: "Alex Updated" });
+  assert.deepEqual(
+    await request("me/profile", {
+      email: alex,
+      data: { displayName: "Alex", aliases: [] },
+    }),
+    profile,
+  );
   assert.deepEqual(await request("players", { email: sam }), {
     players: [
       creator,
@@ -887,18 +969,32 @@ test("NestJS player and competition API persists and authorizes requests through
     { status: 401 },
   );
 
-  const protectedProfile = async (token) =>
-    fetchHttp(`${appUrl}/api/me`, {
+  const protectedProfile = async (token, aliases) =>
+    fetchHttp(`${appUrl}/api/me${aliases ? "/profile" : ""}`, {
       headers: {
         "X-Ping-Pong-Require-App-Session": "1",
         "X-Ping-Pong-Verified-Email": sam,
         Authorization: `Bearer ${token}`,
+        ...(aliases && { "Content-Type": "application/json" }),
       },
+      ...(aliases && { method: "POST", body: JSON.stringify({ aliases }) }),
     });
   assert.equal((await protectedProfile(pending.registrationToken)).status, 401);
   const profileResponse = await protectedProfile(access.token);
   assert.equal(profileResponse.status, 200);
   assert.equal((await profileResponse.json()).player.id, alexId);
+  assert.equal(
+    (await protectedProfile(pending.registrationToken, ["Lex"])).status,
+    401,
+  );
+  const updatedProfile = await protectedProfile(access.token, ["Lex"]);
+  assert.equal(updatedProfile.status, 200);
+  assert.equal((await updatedProfile.json()).player.id, alexId);
+  assert.deepEqual((await request("me", { email: alex })).player.aliases, [
+    "Lex",
+  ]);
+  assert.deepEqual((await request("me", { email: sam })).player.aliases, []);
+  assert.equal((await protectedProfile(access.token, [])).status, 200);
   const other = await bootstrap.bootstrap(alex);
   const otherAccess = issueAccessToken({ ...record, id: other.session }, now);
   await sessions.signOut(access.token, now);
@@ -968,7 +1064,7 @@ test("NestJS player and competition API persists and authorizes requests through
 
   const competition = await request("competitions", {
     email: alex,
-    data: { name: "Voice scoring fixture", playerIds: [alexId, samId] },
+    data: { name: "Voice scoring fixture", playerIds: [alexId, samId, patId] },
     status: 201,
   });
   const game = await request(`competitions/${competition.id}/games`, {
@@ -1008,12 +1104,21 @@ test("NestJS player and competition API persists and authorizes requests through
     403,
   );
   assert.equal(voiceClips, 0);
+  await request("me/profile", {
+    email: sam,
+    data: { aliases: ["Sami", "Сем"] },
+  });
+  await request("me/profile", { email: pat, data: { aliases: ["Pato"] } });
+  transcription = "Point for Sami";
   interpretation = { command: "point", playerId: samId };
-  assert.equal(
-    (await (await prepare(alex, { ...voiceMetadata, preview: true })).json())
-      .status,
-    "preview",
+  assert.deepEqual(
+    await (await prepare(alex, { ...voiceMetadata, preview: true })).json(),
+    { status: "preview", transcript: transcription, label: "Point for Sam" },
   );
+  assert.deepEqual(voiceRoster, [
+    { id: alexId, name: "Alex", aliases: [] },
+    { id: samId, name: "Sam", aliases: ["Sami", "Сем"] },
+  ]);
   await request(`${voice}/save`, {
     email: alex,
     data: attempt,
@@ -1026,12 +1131,35 @@ test("NestJS player and competition API persists and authorizes requests through
     (await (await prepare(alex, voiceMetadata)).json()).status,
     "unclear",
   );
-  transcription = "Point for Sam, please";
+  const savedCompetition = () =>
+    request(`competitions/${competition.id}`, { email: alex });
+  const beforeRename = await savedCompetition();
+  await request("me/profile", {
+    email: sam,
+    data: { displayName: "Sam Updated", aliases: ["Sampo"] },
+  });
+  const afterRename = await savedCompetition();
+  assert.equal(afterRename.revision, beforeRename.revision);
+  assert.deepEqual(afterRename.games, beforeRename.games);
+  assert.deepEqual(
+    afterRename.roster.find(({ id }) => id === samId),
+    {
+      id: samId,
+      displayName: "Sam Updated",
+      avatarUrl: null,
+    },
+  );
+  transcription = "Point for Sampo, please";
   interpretation = { command: "point", playerId: samId };
   assert.equal(
     (await (await prepare(alex, voiceMetadata)).json()).status,
     "ready",
   );
+  assert.deepEqual(voiceRoster[1], {
+    id: samId,
+    name: "Sam Updated",
+    aliases: ["Sampo"],
+  });
   const firstVoiceSave = await request(`${voice}/save`, {
     email: alex,
     data: attempt,

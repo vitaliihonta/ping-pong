@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -24,16 +25,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.vhonta.pingpong.mobile.data.players.FriendshipStatus
 import dev.vhonta.pingpong.mobile.data.players.Player
+import dev.vhonta.pingpong.mobile.data.players.ProfileUpdate
 
 @Composable
 internal fun Directory(
     directory: PlayerDirectoryState,
     profile: Player,
+    aliases: List<String>,
     busy: Boolean,
+    message: String?,
     refresh: () -> Unit,
+    saveProfile: (ProfileUpdate, () -> Unit) -> Unit,
     saveAvatar: (ByteArray?) -> Unit,
     updateFriendship: (String, Boolean) -> Unit,
 ) {
+    var editingProfile by rememberSaveable(profile.id) { mutableStateOf(false) }
     var selectedUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> selectedUri = uri }
     Text("Players", style = MaterialTheme.typography.titleLarge)
@@ -43,6 +49,7 @@ internal fun Directory(
                 PlayerAvatar(directory::avatar, profile, 44.dp)
                 Text(profile.displayName, style = MaterialTheme.typography.titleMedium)
             }
+            OutlinedButton(onClick = { editingProfile = true }, enabled = !busy) { Text("Edit profile") }
             Button(
                 enabled = !busy,
                 onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -51,6 +58,13 @@ internal fun Directory(
                 OutlinedButton(onClick = { saveAvatar(null) }, enabled = !busy) { Text("Remove photo") }
             }
         }
+    }
+    if (editingProfile) {
+        ProfileEditor(
+            profile.displayName, aliases, busy, message,
+            onDismiss = { editingProfile = false },
+            save = { update -> saveProfile(update) { editingProfile = false } },
+        )
     }
     OutlinedButton(
         onClick = refresh,
