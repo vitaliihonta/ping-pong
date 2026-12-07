@@ -264,6 +264,58 @@ test("Gemma receives the transcript and roster and returns a command with an exp
   );
 });
 
+test("recognition diagnostics correlate outcomes without logging speech content", async (t) => {
+  const logs = [];
+  t.mock.method(console, "info", (entry) => logs.push(JSON.parse(entry)));
+  const utteranceId = randomUUID();
+  const clip = Buffer.from(
+    "524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000",
+    "hex",
+  );
+  const request = (audio, id = utteranceId) =>
+    new Request(`http://${speechHostname}/transcribe`, {
+      method: "POST",
+      body: audio,
+      headers: {
+        "Content-Type": "audio/wav",
+        "X-Voice-Utterance-Id": id,
+        Authorization: "Bearer example-secret",
+        "X-Voice-Players": encodeURIComponent(
+          JSON.stringify([
+            { id: randomUUID(), name: "Anna", aliases: ["spoken alias"] },
+            { id: randomUUID(), name: "Oleh", aliases: [] },
+          ]),
+        ),
+      },
+    });
+  const matched = { run: () => ({ text: "Point for Anna" }) };
+  await fetchSpeech(request(clip), matched);
+  await fetchSpeech(request(Buffer.from("invalid audio")), matched);
+  await fetchSpeech(request(clip), {
+    run() {
+      throw new Error("raw speech error");
+    },
+  });
+  await fetchSpeech(request(clip, "untrusted diagnostic value"), matched);
+  await fetchSpeech(request(clip), { run: () => ({ text: ".4 V" }) });
+  assert.deepEqual(
+    logs.map(({ outcome }) => outcome),
+    ["matched", "invalid_clip", "unavailable", "unclear"],
+  );
+  for (const log of logs) {
+    assert.deepEqual(Object.keys(log).sort(), [
+      "elapsedMs",
+      "event",
+      "outcome",
+      "stage",
+      "utteranceId",
+    ]);
+    assert.equal(log.utteranceId, utteranceId);
+    assert.equal(log.stage, "recognition");
+    assert.ok(log.elapsedMs >= 0);
+  }
+});
+
 test("voice preparation keeps preview read-only and binds matched commands to the game and caller", async () => {
   const actorId = randomUUID();
   const gameId = randomUUID();

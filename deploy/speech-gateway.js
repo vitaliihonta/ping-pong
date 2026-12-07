@@ -218,12 +218,37 @@ export async function fetchSpeech(request, ai) {
   if (url.href !== `http://${speechHostname}/transcribe`)
     return new Response(null, { status: 404 });
   if (request.method !== "POST") return new Response(null, { status: 405 });
+  const started = performance.now();
+  const utteranceId = request.headers.get("X-Voice-Utterance-Id");
+  function report(outcome) {
+    if (
+      !utteranceId ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        utteranceId,
+      )
+    )
+      return;
+    console.info(
+      JSON.stringify({
+        event: "voice_scoring",
+        stage: "recognition",
+        utteranceId,
+        outcome,
+        elapsedMs: Math.round(performance.now() - started),
+      }),
+    );
+  }
   const players = readPlayers(request.headers.get("X-Voice-Players"));
-  if (!players || request.headers.get("Content-Type") !== "audio/wav")
+  if (!players || request.headers.get("Content-Type") !== "audio/wav") {
+    report("invalid_clip");
     return new Response(null, { status: 400 });
+  }
 
   const bytes = await readClip(request);
-  if (!bytes || !isClip(bytes)) return new Response(null, { status: 400 });
+  if (!bytes || !isClip(bytes)) {
+    report("invalid_clip");
+    return new Response(null, { status: 400 });
+  }
   try {
     const result = await ai.run(whisper, {
       audio: base64(bytes),
@@ -231,12 +256,17 @@ export async function fetchSpeech(request, ai) {
       initial_prompt: players.map(({ name }) => name).join(", "),
       condition_on_previous_text: false,
     });
-    if (typeof result?.text !== "string")
+    if (typeof result?.text !== "string") {
+      report("invalid_response");
       return new Response(null, { status: 502 });
+    }
     // Drop oversized output instead of matching a truncated sentence.
     const text = result.text.length <= 500 ? result.text.trim() : "";
-    return Response.json({ text, ...(await interpret(ai, text, players)) });
+    const interpretation = await interpret(ai, text, players);
+    report(interpretation.command === "none" ? "unclear" : "matched");
+    return Response.json({ text, ...interpretation });
   } catch {
+    report("unavailable");
     return new Response(null, { status: 503 });
   }
 }

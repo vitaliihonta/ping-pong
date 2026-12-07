@@ -4,7 +4,9 @@ import {
   Controller,
   Headers,
   HttpCode,
+  HttpException,
   Inject,
+  Logger,
   Param,
   Post,
   Req,
@@ -50,6 +52,8 @@ function unpack(body: unknown) {
 
 @Controller("competitions/:id/games/:gameId/voice")
 export class CompetitionVoiceController {
+  private readonly diagnostics = new Logger("VoiceScoring");
+
   constructor(
     @Inject(PlayersService) private readonly players: PlayersService,
     @Inject(CompetitionVoiceService)
@@ -71,15 +75,21 @@ export class CompetitionVoiceController {
       type: "body",
       metatype: VoicePrepare,
     });
-    return this.voice.prepare(
-      {
-        actorId: actor.id,
-        applicationSession: request[applicationSessionId],
-        competitionId,
-        gameId,
-      },
+    return this.observe(
+      "prepare",
       input,
-      audio,
+      () =>
+        this.voice.prepare(
+          {
+            actorId: actor.id,
+            applicationSession: request[applicationSessionId],
+            competitionId,
+            gameId,
+          },
+          input,
+          audio,
+        ),
+      (prepared) => prepared.status,
     );
   }
 
@@ -94,18 +104,55 @@ export class CompetitionVoiceController {
     @Res({ passthrough: true }) response: ServerResponse,
   ) {
     const actor = await this.players.require(identity);
-    return replyWithRevision(
-      response,
-      competitionId,
-      await this.voice.save(
-        {
-          actorId: actor.id,
-          applicationSession: request[applicationSessionId],
+    return this.observe(
+      "save",
+      input,
+      async () =>
+        replyWithRevision(
+          response,
           competitionId,
-          gameId,
-        },
-        input,
-      ),
+          await this.voice.save(
+            {
+              actorId: actor.id,
+              applicationSession: request[applicationSessionId],
+              competitionId,
+              gameId,
+            },
+            input,
+          ),
+        ),
+      () => "saved",
     );
+  }
+
+  private async observe<T>(
+    stage: "prepare" | "save",
+    { sessionId, utteranceId }: VoiceCommit,
+    operation: () => Promise<T>,
+    outcome: (result: T) => string,
+  ): Promise<T> {
+    const started = performance.now();
+    const record = (status: number, result: string) => {
+      this.diagnostics.log(
+        JSON.stringify({
+          event: "voice_scoring",
+          stage,
+          sessionId,
+          utteranceId,
+          status,
+          outcome: result,
+          elapsedMs: Math.round(performance.now() - started),
+        }),
+      );
+    };
+    try {
+      const result = await operation();
+      record(200, outcome(result));
+      return result;
+    } catch (error) {
+      const status = error instanceof HttpException ? error.getStatus() : 500;
+      record(status, status < 500 ? "rejected" : "unavailable");
+      throw error;
+    }
   }
 }
