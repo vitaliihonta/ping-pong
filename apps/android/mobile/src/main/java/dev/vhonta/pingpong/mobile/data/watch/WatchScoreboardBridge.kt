@@ -151,6 +151,7 @@ internal class WatchScoreboardBridge(
             game.historyVersion, history?.undo?.let { WatchCorrection(it.targetId, it.label) },
             history?.redo?.let { WatchCorrection(it.targetId, it.label) },
             game.dismissalRevision, competition.canFinish(game, reference.accountId),
+            switchHands = game.switchHands,
         )
         return reply("ok").put("snapshot", view.json())
     }

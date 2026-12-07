@@ -40,7 +40,15 @@ internal data class CompetitionGame(
     val historyVersion: Long?,
     val history: GameHistory?,
     val dismissalRevision: Long? = null,
-)
+) {
+    val switchHands: Boolean
+        get() {
+            if (status != CompetitionGameStatus.InProgress) return false
+            val totalPoints = scores.sumOf { it.points }
+            val interval = if (target == 11) 2 else 5
+            return totalPoints > 0 && totalPoints % interval == 0L
+        }
+}
 
 internal fun Competition.canFinish(game: CompetitionGame, viewerId: String?) =
     game.creatorId == viewerId && game.status == CompetitionGameStatus.Finished &&

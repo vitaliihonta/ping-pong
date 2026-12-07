@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import dev.vhonta.pingpong.wear.data.InvitationPhoneClient
 import dev.vhonta.pingpong.wear.data.PendingWatchCommandStore
 import dev.vhonta.pingpong.wear.data.ScoreboardPhoneClient
+import dev.vhonta.pingpong.wear.data.SwitchHandsCue
 import dev.vhonta.pingpong.wear.data.WatchAudioCapture
 import dev.vhonta.pingpong.wear.data.WatchVoicePhoneClient
 import dev.vhonta.pingpong.wear.ui.WatchScoreboard
@@ -22,16 +23,19 @@ import dev.vhonta.pingpong.wear.ui.WatchVoiceState
 import dev.vhonta.pingpong.wear.ui.theme.UchihaTheme
 
 class MainActivity : ComponentActivity() {
+    private val switchHands by lazy { SwitchHandsCue(applicationContext, ::vibrateSwitchHands) }
     private val scoreboard by lazy {
         WatchScoreboardState(
             lifecycleScope, ScoreboardPhoneClient(applicationContext), InvitationPhoneClient(applicationContext),
             PendingWatchCommandStore(applicationContext),
+            announceSwitchHands = switchHands::play, stopSwitchHands = switchHands::stop,
         )
     }
     private val voice by lazy {
         val keyguard = getSystemService(KeyguardManager::class.java)
         WatchVoiceState(lifecycleScope, scoreboard, WatchAudioCapture(), WatchVoicePhoneClient(applicationContext),
-            isWatchLocked = { keyguard?.isDeviceLocked == true }, onSaved = ::confirmVoiceScore)
+            isWatchLocked = { keyguard?.isDeviceLocked == true },
+            suppressCapture = { switchHands.suppressCapture }, onSaved = ::confirmVoiceScore)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,13 +61,23 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onDestroy() {
+        switchHands.close()
+        super.onDestroy()
+    }
+
+    private fun vibrateSwitchHands() = vibrate(VibrationEffect.createWaveform(longArrayOf(0, 55, 55, 55), -1))
+
+    private fun confirmVoiceScore() =
+        vibrate(VibrationEffect.createOneShot(85L, VibrationEffect.DEFAULT_AMPLITUDE))
+
     @Suppress("DEPRECATION")
-    private fun confirmVoiceScore() {
+    private fun vibrate(effect: VibrationEffect) {
         val vibrator = if (Build.VERSION.SDK_INT >= 31) {
             getSystemService(VibratorManager::class.java)?.defaultVibrator
         } else {
             getSystemService(Vibrator::class.java)
         }
-        runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(85L, VibrationEffect.DEFAULT_AMPLITUDE)) }
+        runCatching { vibrator?.vibrate(effect) }
     }
 }

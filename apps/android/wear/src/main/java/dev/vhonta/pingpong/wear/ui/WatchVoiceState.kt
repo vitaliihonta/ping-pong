@@ -30,6 +30,7 @@ internal class WatchVoiceState(
     private val capture: WatchAudioCapture,
     private val phone: WatchVoicePhoneClient,
     private val isWatchLocked: () -> Boolean,
+    private val suppressCapture: () -> Boolean,
     private val onSaved: () -> Unit,
 ) {
     private class Session(
@@ -94,7 +95,7 @@ internal class WatchVoiceState(
                         while (isCurrent(current)) delay(500L)
                         if (session === current) stop(unavailable(game))
                     }
-                    capture.listen { event -> if (isCurrent(current)) onCapture(current, event) }
+                    capture.listen(suppressCapture) { event -> if (isCurrent(current)) onCapture(current, event) }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
