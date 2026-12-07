@@ -276,6 +276,16 @@ export class CompetitionsDao {
     return { competition, game, players, commands };
   }
 
+  async gameHistory(competitionId: string, gameId: string) {
+    const [[game], commands] = await this.database.batch([
+      competitionQueries
+        .gameWithHistory(competitionId, gameId)
+        .compile(queries),
+      historyQueries.rallyCommands(competitionId, gameId).compile(queries),
+    ]);
+    return { game, commands };
+  }
+
   async list() {
     const [competitions, roster] = await this.database.batch([
       competitionQueries.list().compile(queries),

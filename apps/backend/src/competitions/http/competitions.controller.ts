@@ -70,6 +70,16 @@ export class CompetitionsController {
     return this.competitions.create(actor.id, input);
   }
 
+  @Get(":id/games/:gameId/history")
+  async gameHistory(
+    @Headers(identityHeader) identity: string | undefined,
+    @Param("id") id: string,
+    @Param("gameId") gameId: string,
+  ) {
+    await this.players.require(identity);
+    return this.competitions.gameHistory(id, gameId);
+  }
+
   @Post(":id/games")
   async createGame(
     @Headers(identityHeader) identity: string | undefined,

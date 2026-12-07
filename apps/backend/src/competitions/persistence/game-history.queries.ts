@@ -192,18 +192,7 @@ export const historyWrites = {
     ),
 };
 
-export const historyQueries = {
-  command: (gameId: string, actionId: string) => sql<{
-    kind: CommandKind;
-    request_json: string;
-  }>`
-    SELECT kind, request_json FROM game_commands WHERE game_id = ${gameId} AND command_id = ${actionId}`,
-  corrections: (
-    competitionId: string,
-    viewerId: string | null,
-    gameId: string | null = null,
-  ) =>
-    sql<CorrectionCommandRow>`
+const correctionCommands = sql`
       SELECT c.game_id, c.command_id, c.kind, c.target_command_id,
         recipient.id AS player_id, recipient.display_name AS player_name,
         CASE WHEN c.kind = 'abandon' THEN e.occurred_at ELSE finished.occurred_at END AS ended_at
@@ -216,8 +205,28 @@ export const historyQueries = {
         END
       LEFT JOIN players AS recipient ON recipient.id = json_extract(c.request_json, '$.playerId')
       LEFT JOIN game_events AS finished ON finished.game_id = c.game_id AND finished.command_id = c.command_id
-        AND finished.kind = 'finished' AND c.kind = 'award_point'
+        AND finished.kind = 'finished' AND c.kind = 'award_point'`;
+
+export const historyQueries = {
+  command: (gameId: string, actionId: string) => sql<{
+    kind: CommandKind;
+    request_json: string;
+  }>`
+    SELECT kind, request_json FROM game_commands WHERE game_id = ${gameId} AND command_id = ${actionId}`,
+  corrections: (
+    competitionId: string,
+    viewerId: string | null,
+    gameId: string | null = null,
+  ) => sql<CorrectionCommandRow>`
+      ${correctionCommands}
       WHERE g.competition_id = ${competitionId} AND g.creator_id = ${viewerId}
         AND (${gameId} IS NULL OR g.id = ${gameId}) AND NOT ${correctionsLocked}
       ORDER BY g.id, e.sequence`,
+  rallyCommands: (
+    competitionId: string,
+    gameId: string,
+  ) => sql<CorrectionCommandRow>`
+      ${correctionCommands}
+      WHERE g.competition_id = ${competitionId} AND g.id = ${gameId}
+      ORDER BY e.sequence`,
 };

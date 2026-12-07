@@ -6,6 +6,7 @@ import {
   applyCorrection,
   correctionTargets,
   correctionView,
+  rallyHistory,
 } from "./game-corrections.ts";
 import {
   type CompetitionGameHistoryRow,
@@ -171,6 +172,14 @@ export class CompetitionsService {
         competitionView(competition, members.get(competition.id) ?? []),
       ),
     };
+  }
+
+  async gameHistory(competitionId: string, gameId: string) {
+    const { game, commands } = await this.dao.gameHistory(
+      competitionId,
+      gameId,
+    );
+    return rallyHistory(requireGame(game), commands);
   }
 
   async voiceGame(actorId: string, competitionId: string, gameId: string) {

@@ -17,6 +17,7 @@ export {
   noteCompetitionRevision,
 } from "./api/competition.queries";
 export { dismissGame } from "./api/game-dismissal.client";
+export { gameHistoryQuery } from "./api/game-history.queries";
 export {
   type Competition,
   type CompetitionGame,

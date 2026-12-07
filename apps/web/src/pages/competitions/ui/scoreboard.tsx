@@ -21,6 +21,7 @@ import { RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { useGameCorrection } from "../model/use-game-correction";
 import { useScoreboardNavigation } from "../model/use-scoreboard-navigation";
+import { GameHistory } from "./game-history";
 import { ScoreboardVoice } from "./scoreboard-voice";
 import { CompetitionView } from "./view";
 
@@ -445,6 +446,12 @@ function Scoreboard({
           </button>
         </div>
       )}
+      <GameHistory
+        competition={competition}
+        game={game}
+        viewerId={playerId}
+        refresh={refresh}
+      />
     </section>
   );
 }
