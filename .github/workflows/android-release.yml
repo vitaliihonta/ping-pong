@@ -35,7 +35,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
       - name: Sign both APKs with the release key
         working-directory: apps/android
         env:
