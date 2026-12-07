@@ -10,8 +10,8 @@
 
 ## 3. Android phone
 
-- [ ] 3.1 Add the history client and bind reads to the selected game and saved version. Render the timeline below the score and verify foreground refresh, large text, failure recovery, and a game switch during a pending read. Run `:mobile:assembleDebug` and `:mobile:lintDebug`.
+- [x] 3.1 Add the history client and bind reads to the selected game and saved version. Render the timeline below the score and verify foreground refresh, large text, failure recovery, and a game switch during a pending read. Run `:mobile:assembleDebug` and `:mobile:lintDebug`.
 
 ## 4. Cross-client verification
 
-- [ ] 4.1 Follow one game on web and Android phone while a second device scores, undoes the winning point, redoes it, and opens a rematch. Verify each timeline agrees with its scoreboard and the source history remains readable.
+- [x] 4.1 Follow one game on web and Android phone while a second device scores, undoes the winning point, redoes it, and opens a rematch. Verify each timeline agrees with its scoreboard and the source history remains readable.

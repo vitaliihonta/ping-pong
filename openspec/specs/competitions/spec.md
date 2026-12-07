@@ -369,3 +369,54 @@ Web and Android phone scoreboards SHALL offer the game organizer labeled Undo an
 
 - **WHEN** a correction response is lost
 - **THEN** the client reconciles or retries the same action once per identity and never targets a different event automatically
+
+### Requirement: Show competition wins on the roster
+
+The web and Android phone competition detail SHALL show each roster member's total game wins in that competition, including zero. Each saved finished game SHALL count once for its winner, including a finished rematch.
+
+#### Scenario: View a roster with mixed game results
+
+- **WHEN** a player opens a competition with a finished game, a finished rematch, an active game, and an abandoned game
+- **THEN** each finished game contributes one win to its saved winner, active and abandoned games contribute zero, and players with no wins display zero
+- **AND** the same totals appear when the competition is ended and reopened for viewing
+
+#### Scenario: Undo or redo a winning point
+
+- **WHEN** the organizer undoes a winning point and later redoes it
+- **THEN** the roster removes and restores that game's win as the updated saved results arrive
+
+#### Scenario: View another competition
+
+- **WHEN** a roster member also won games in a different competition
+- **THEN** those games are excluded from the displayed total
+
+### Requirement: Dismiss a finished game for its participants
+
+After a game has a saved winning result, its organizer SHALL be able to select **Finish** to dismiss the scoreboard for both participants. On web and Android phone, dismissal SHALL return participants viewing that game to its competition. The result SHALL stay available for review and rematch.
+
+#### Scenario: The organizer finishes a game for both players
+
+- **WHEN** the organizer selects **Finish** and the dismissal is saved
+- **THEN** both participants' open views of that scoreboard return to the competition, including on another device
+- **AND** the saved score and winner stay visible in the competition's game list
+
+#### Scenario: A participant reconnects
+
+- **WHEN** a participant misses the save and reconnects with that same scoreboard still selected
+- **THEN** the app returns that view to the competition after reading the saved dismissal
+- **AND** deliberately opening the saved game afterward shows the result without sending the player back again
+
+#### Scenario: Another viewer is unaffected
+
+- **WHEN** the organizer finishes a game while someone is viewing as a spectator or has another game open
+- **THEN** that view stays in place
+
+#### Scenario: The opponent exits locally
+
+- **WHEN** the opponent leaves the scoreboard using a local exit
+- **THEN** only their own view closes and the shared dismissal stays unset
+
+#### Scenario: A finish request is ineligible
+
+- **WHEN** someone other than the organizer requests shared dismissal, or a request refers to a winning result that has since been undone or rematched
+- **THEN** the request is rejected and no shared dismissal is created for that attempt
