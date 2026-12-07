@@ -7,14 +7,17 @@
 The system SHALL make voice session and utterance outcomes distinguishable across capture, transport, recognition, and save using correlated statuses and durations. Diagnostics SHALL exclude audio, transcripts, spoken aliases, and account credentials, and SHALL NOT create game history entries.
 
 #### Scenario: An attempt ends before the API receives a clip
+
 - **WHEN** Wear OS detects speech but discards a clip or fails to deliver it to the paired phone
 - **THEN** diagnostics on the watch distinguish capture discard from delivery failure without requiring a matching server request
 
 #### Scenario: A clip reaches the service
+
 - **WHEN** a submitted clip is interpreted, rejected, or saved
 - **THEN** the phone relay and server can correlate the completed stages and distinguish an unclear command, a transport failure, and a confirmed save without exposing the command content
 
 #### Scenario: The session stops or resumes
+
 - **WHEN** an interruption ends or restarts Wear capture
 - **THEN** diagnostics record the stop or resume reason, including a lifecycle, permission, or connection change
 
