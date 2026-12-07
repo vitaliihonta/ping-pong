@@ -49,6 +49,12 @@ internal fun Directory(
                 PlayerAvatar(directory::avatar, profile, 44.dp)
                 Text(profile.displayName, style = MaterialTheme.typography.titleMedium)
             }
+            if (aliases.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Spoken aliases", style = MaterialTheme.typography.labelLarge)
+                    aliases.forEach { alias -> Text(alias, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
             OutlinedButton(onClick = { editingProfile = true }, enabled = !busy) { Text("Edit profile") }
             Button(
                 enabled = !busy,

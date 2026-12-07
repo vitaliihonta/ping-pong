@@ -19,12 +19,13 @@ A registered player SHALL be able to change their own display name on web and An
 
 ### Requirement: Manage spoken aliases on a player profile
 
-A registered player SHALL be able to add, change, and remove up to five spoken aliases in their own profile on web and Android phone. Aliases SHALL support names in different languages and be visible in the owner's editor. The directory and scoreboards SHALL use the player's display name.
+A registered player SHALL be able to add, change, and remove up to five spoken aliases in their own profile on web and Android phone. Aliases SHALL support names in different languages and be visible in the owner's profile and editor. The directory and scoreboards SHALL use the player's display name.
 
 #### Scenario: Save or clear aliases
 
 - **WHEN** a player saves a list of zero to five valid aliases
-- **THEN** that list replaces their saved aliases and appears when the owner opens the editor on either client
+- **THEN** that list replaces their saved aliases, and the owner's profile and editor show the new aliases on each client after it loads the saved profile
+- **AND** if the list is empty, the profile hides the aliases section
 
 #### Scenario: Invalid list
 
