@@ -49,8 +49,8 @@ Use the [Cloudflare deployment instructions](README.md#private-cloudflare-deploy
 Apply new D1 migrations before deploying code that needs the new schema, then deploy the Worker and container:
 
 ```sh
-npx wrangler@4.170.0 d1 migrations apply DB --remote
-npx wrangler@4.170.0 deploy
+make d1-migrate-remote
+make deploy-worker
 ```
 
 For local migration work, use `--local`. After deploying, verify that unauthenticated browser traffic reaches Cloudflare Access. Sign in and check the dashboard, `/api/health`, and `/api/db/health`. For avatar changes, upload a photo and verify that it survives a reload. Keep Access credentials and tester identities out of the repository.

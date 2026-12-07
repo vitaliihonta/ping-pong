@@ -45,13 +45,13 @@ start:
 	npm start
 
 d1-migrate-local:
-	npx wrangler@4.170.0 d1 migrations apply DB --local
+	npx wrangler@4.171.1 d1 migrations apply DB --local
 
 d1-migrate-remote:
-	npx wrangler@4.170.0 d1 migrations apply DB --remote
+	npx wrangler@4.171.1 d1 migrations apply DB --remote
 
 deploy-worker:
-	npx wrangler@4.170.0 deploy
+	npx wrangler@4.171.1 deploy
 
 android-build android-release android-mobile-lint android-wear-lint: export ANDROID_HOME := $(android_sdk)
 

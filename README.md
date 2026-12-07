@@ -1,15 +1,29 @@
 # Ping Pong
 
-A scaffold for native Android phone and Wear OS apps and a TypeScript backend and responsive web dashboard. Use the web app in your iPhone browser.
+<img src="apps/web/public/ping-pong.png" alt="Ping Pong logo" width="64" height="64">
 
-| Path                  | Project                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------ |
-| `apps/backend`        | NestJS HTTP API                                                                      |
-| `apps/web`            | React dashboard with Vite, React Router, TanStack Query, Tailwind CSS, and shadcn/ui |
-| `apps/android/mobile` | Android phone app in Kotlin and Jetpack Compose                                      |
-| `apps/android/wear`   | Wear OS companion for Galaxy Watch in Kotlin and Compose for Wear OS                 |
+Open-source table tennis scoring and competition tracking for web, Android, and Wear OS.
 
-Product requirements will define scoring, voice commands, watch-to-phone data transfer, authentication, and analytics. D1 migrations live in `deploy/migrations`. See [Architecture](ARCHITECTURE.md) for the backend persistence design. The phone and web dashboards will use the same API.
+[![CI](https://github.com/vitaliihonta/ping-pong/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/vitaliihonta/ping-pong/actions/workflows/ci.yml)
+[![License: BSD 3-Clause](https://img.shields.io/badge/license-BSD_3--Clause-blue)](LICENSE)
+[![React](https://img.shields.io/badge/React-web-61DAFB?logo=react&logoColor=61DAFB)](apps/web)
+[![NestJS](https://img.shields.io/badge/NestJS-API-E0234E?logo=nestjs&logoColor=E0234E)](apps/backend)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=7F52FF)](apps/android)
+[![Cloudflare](https://img.shields.io/badge/Cloudflare-hosting-F38020?logo=cloudflare&logoColor=F38020)](wrangler.jsonc)
+
+Create a competition, invite players, and follow live scores on your phone or in a browser. Use a paired Wear OS watch to keep score at the table, with touch controls or voice commands. Game history supports scoring corrections and rematches.
+
+The [hosted instance](https://ping-pong.vhonta.dev) is invitation-only through Cloudflare Access. See [local development](#backend-and-web) and [self-hosting](#private-cloudflare-deployment) to run your own instance.
+
+| Path                                         | Project                                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [`apps/web`](apps/web)                       | Responsive dashboard with React, Vite, React Router, TanStack Query, Tailwind CSS, and shadcn/ui |
+| [`apps/backend`](apps/backend)               | NestJS API shared by the web and Android apps                                                    |
+| [`apps/android/mobile`](apps/android/mobile) | Android phone app in Kotlin and Jetpack Compose                                                  |
+| [`apps/android/wear`](apps/android/wear)     | Wear OS app in Kotlin and Compose for Wear OS                                                    |
+| [`deploy`](deploy)                           | Cloudflare Worker and D1 migrations, with R2 for avatars and Workers AI for voice commands       |
+
+See [Architecture](ARCHITECTURE.md) for the data flow and [OpenSpec](openspec/specs) for product requirements.
 
 ## Backend and web
 
@@ -34,23 +48,13 @@ Cloudflare container intercept, so its `/api/db/health` reports unavailable.
 
 ## Private Cloudflare deployment
 
-The Worker serves as the entry point for the dashboard and API. It forwards
-requests to one NestJS container after Cloudflare Access authenticates the
-request and provides a verified email. The container sleeps after five idle
-minutes. The first deployment can serve the dashboard and NestJS health API
-before NestJS can connect to D1.
+The Cloudflare Worker routes traffic to the NestJS container, which sleeps after five idle minutes. Cloudflare Access controls who can sign in. The Worker binds D1 for game data, private R2 for avatars, and Workers AI for voice commands.
 
-1. Enable Workers Paid and Cloudflare Zero Trust in the target Cloudflare
-   account. Start Docker and authenticate a current Wrangler CLI.
-2. Deploy from the project root with `npx wrangler@4.170.0 deploy`. The app
-   denies requests until they arrive with an Access email identity.
-3. Find the Worker hostname in **Domains**. In **Zero Trust → Access controls →
-   Applications**, configure the Access application for that hostname. Use an
-   Allow policy with both exact email addresses and remove broader allow or
-   bypass policies. Keep preview URLs disabled.
-4. In separate private browser sessions, verify that each approved email can
-   sign in and the dashboard reports **API connected**. Confirm that an email
-   outside the Access policy is denied.
+1. Enable Workers Paid and Cloudflare Zero Trust in your account. Create a D1 database and a private R2 bucket. Start Docker and authenticate Wrangler in that account.
+2. Update `wrangler.jsonc` with your custom hostname, D1 database name and ID, R2 bucket name, and Access team URL. Set `APPLICATION_SESSION_ORIGIN` to the HTTPS origin of your custom hostname. Keep `workers_dev` and `preview_urls` disabled.
+3. Configure the Access application, its Allow policy, and the application-session variables and secrets described in [Stage Ping Pong application sessions](#stage-ping-pong-application-sessions). Enable Managed OAuth if you want Android sign-in.
+4. From the repository root, apply the schema with `make d1-migrate-remote`, then deploy with `npx wrangler@4.171.1 deploy --keep-vars`.
+5. In separate private browser sessions, verify that an approved account can sign in and open `/api/health` and `/api/db/health`, and that an account outside the Access policy is denied.
 
 ### Verify Android Managed OAuth in staging
 
@@ -125,8 +129,7 @@ build while keeping the additive D1 migrations in place.
 
 1. Confirm the Wrangler `DB` binding targets the environment's D1 database.
 2. Before deploying a version that uses a new schema, run
-   `npx wrangler@4.170.0 d1 migrations apply DB --remote`. Use `--local`
-   instead for a local D1 database.
+   `make d1-migrate-remote`. Use `make d1-migrate-local` for a local D1 database.
 3. After deploying, sign in and open `/api/db/health`. Expect
    `{"status":"ok"}`. NestJS sends the query over the private container
    intercept to the Worker entrypoint holding the D1 binding.
@@ -142,7 +145,7 @@ cd apps/android
 ./gradlew :mobile:assembleDebug :wear:assembleDebug
 ```
 
-Both apps use the application ID `dev.vhonta.pingpong`. Sign both with the same signing identity so the Wear OS Data Layer can connect them when sync is implemented.
+Both apps use the application ID `dev.vhonta.pingpong`. Sign both with the same signing identity so they can exchange data over the Wear OS Data Layer. Builds default to the hosted API. To point the phone app at your own deployment, pass `-PpingPongApplicationSessionOrigin=https://<your-host>` when building it.
 
 ### Local phone emulator on Apple Silicon
 
@@ -208,3 +211,39 @@ The remote migration and deployment targets act on the Cloudflare account and da
 If the hosted login shows an unexpected application name, check the application matching the Ping Pong hostname and sign-in path in **Zero Trust → Access controls → Applications**. Its name controls the application label. [Cloudflare Access applications](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/applications/methods/update/)
 
 If the unexpected label is the organization heading, inspect **Zero Trust → Reusable components → Custom pages → Access login page**. Organization branding applies across the account's Access applications. Verify the resulting login in a fresh private browser window. [Cloudflare Access login page](https://developers.cloudflare.com/cloudflare-one/reusable-components/custom-pages/access-login-page/)
+
+## GitHub Actions
+
+The [CI workflow](.github/workflows/ci.yml) runs the formatting, type, token, and gateway tests, builds the API, web app, and container, and lints and builds both Android apps. It runs on pull requests, pushes to `main`, and manual runs.
+
+### Cloudflare deployments
+
+1. In **Settings → Environments**, create `production` and restrict it to the `main` branch. Set the environment variable `CLOUDFLARE_ACCOUNT_ID` and the environment secret `CLOUDFLARE_API_TOKEN`.
+2. Scope the API token to the deployment account with Workers Scripts, Containers, and D1 write access. Include Workers Routes write access for the zone when creating or changing a custom domain. [Cloudflare API token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
+3. Verify that the production bindings in `wrangler.jsonc` and the live Worker's Access setup point to the intended resources. CI applies pending D1 migrations before deploying after successful checks on `main`. If migration `0011_game_event_history.sql` is still pending, CI stops. That migration clears competition and game history and requires a manual cutover with the Worker stopped.
+
+For manual previews, create a `preview` GitHub environment with its own API token and account ID. Limit it to trusted branches or require approval. Add these environment variables for the separate preview resources.
+
+| Variable                       | Value                                       |
+| ------------------------------ | ------------------------------------------- |
+| `CLOUDFLARE_PREVIEW_HOST`      | Preview custom hostname, without `https://` |
+| `CLOUDFLARE_PREVIEW_D1_NAME`   | Preview D1 database name                    |
+| `CLOUDFLARE_PREVIEW_D1_ID`     | Preview D1 database ID                      |
+| `CLOUDFLARE_PREVIEW_R2_BUCKET` | Preview private R2 bucket name              |
+
+Configure the preview hostname's Access application in the same Access team and use its own audience and session keys. Follow the [application-session setup](#stage-ping-pong-application-sessions) for details. In **Actions → CI → Run workflow**, select a branch. It deploys to the shared `ping-pong-preview` Worker after checks pass, and the latest manual deployment becomes the active preview.
+
+### Android releases
+
+Create an `android-release` GitHub environment restricted to version tags (`v*`). Add these environment secrets.
+
+| Secret                       | Value                                                                                                                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANDROID_KEYSTORE_BASE64`    | Base64-encoded Android release keystore                                                                                                                               |
+| `ANDROID_SIGNING_PROPERTIES` | Contents of the Gradle signing properties file without `storeFile`. Include `storePassword` and `keyAlias`, plus `keyPassword` if it differs from the store password. |
+
+Before tagging a release, update `versionName` and increment `versionCode` in both Gradle modules. Use the same keystore and key for every release so existing installs can upgrade and the phone and watch can communicate. Pushing a version tag such as `v0.1.0` on a commit in `main` starts the [Android release workflow](.github/workflows/android-release.yml). It builds both signed APKs and attaches them with the license to a draft [GitHub Release](https://github.com/vitaliihonta/ping-pong/releases). Review the draft and publish it when ready.
+
+## License
+
+Ping Pong is available under the [BSD 3-Clause License](LICENSE).
