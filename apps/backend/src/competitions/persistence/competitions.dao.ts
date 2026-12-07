@@ -45,6 +45,8 @@ export type CompetitionGameRow = {
   status: "in_progress" | "finished" | "abandoned";
   winner_id: string | null;
   ended_at: string | null;
+  dismissal_revision: number | null;
+  dismissed_history_version: number | null;
 };
 
 export type CompetitionGameHistoryRow = CompetitionGameRow & {
@@ -168,6 +170,26 @@ const competitionQueries = {
 };
 
 const orderedWrites = {
+  dismissGame: (
+    competitionId: string,
+    gameId: string,
+    organizerId: string,
+    expectedHistoryVersion: number,
+  ) => sql<{ dismissal_revision: number }>`
+    UPDATE competition_games AS game
+    SET dismissed_history_version = ${expectedHistoryVersion},
+        dismissal_revision = (SELECT revision + 1 FROM competitions WHERE id = ${competitionId})
+    WHERE game.id = ${gameId} AND game.competition_id = ${competitionId}
+      AND game.creator_id = ${organizerId} AND game.status = 'finished' AND game.winner_id IS NOT NULL
+      AND game.dismissed_history_version IS NOT ${expectedHistoryVersion}
+      AND (SELECT max(sequence) FROM game_events WHERE game_id = game.id) = ${expectedHistoryVersion}
+      AND NOT EXISTS (
+        SELECT 1 FROM competition_games WHERE competition_id = ${competitionId} AND rematch_of_id = game.id
+      )
+    RETURNING dismissal_revision`,
+  advanceDismissalRevision: (competitionId: string) => sql`
+    UPDATE competitions SET revision = revision + 1
+    WHERE id = ${competitionId} AND changes() = 1`,
   inviteGamePlayers: (gameId: string) => sql`
     INSERT INTO game_invitations (id, game_id, recipient_id, created_at)
     SELECT ${randomUUID()}, id, first_player_id, created_at
@@ -369,6 +391,25 @@ export class CompetitionsDao {
       updated,
       revision: applied ? version?.revision : undefined,
     };
+  }
+
+  async dismissGame(
+    competitionId: string,
+    gameId: string,
+    organizerId: string,
+    expectedHistoryVersion: number,
+  ) {
+    const [[applied], , [competition], [game]] = await this.database.batch([
+      orderedWrites
+        .dismissGame(competitionId, gameId, organizerId, expectedHistoryVersion)
+        .compile(queries),
+      orderedWrites.advanceDismissalRevision(competitionId).compile(queries),
+      competitionQueries.find(competitionId).compile(queries),
+      competitionQueries
+        .gameWithHistory(competitionId, gameId)
+        .compile(queries),
+    ]);
+    return { competition, game, revision: applied?.dismissal_revision };
   }
 
   async closeCompetition(id: string, organizerId: string) {

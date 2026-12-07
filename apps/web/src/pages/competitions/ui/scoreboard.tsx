@@ -10,6 +10,7 @@ import {
   competitionGameHref,
   competitionHref,
   createRematch,
+  dismissGame,
   displayName,
   gameResult,
   type PointAction,
@@ -18,8 +19,8 @@ import { Avatar } from "@/entities/player";
 import { ApiError } from "@/shared/api/request";
 import { RequestError } from "@/shared/ui/request-state";
 import { StatusBadge } from "@/shared/ui/status-badge";
-import { useFollowRematch } from "../model/use-follow-rematch";
 import { useGameCorrection } from "../model/use-game-correction";
+import { useScoreboardNavigation } from "../model/use-scoreboard-navigation";
 import { ScoreboardVoice } from "./scoreboard-voice";
 import { CompetitionView } from "./view";
 
@@ -85,7 +86,7 @@ function Scoreboard({
     game.status === "in_progress",
   );
   const navigate = useNavigate();
-  useFollowRematch(competition, game, playerId);
+  useScoreboardNavigation(competition, game, playerId);
   const refreshSaved = (saved: CompetitionGame) =>
     applyCompetitionWrite(client, competition.id, playerId, saved);
   useEffect(() => {
@@ -111,13 +112,27 @@ function Scoreboard({
     onSuccess: refreshSaved,
     onError: refresh,
   });
+  const finish = useMutation({
+    mutationFn: (version: number) =>
+      dismissGame(competition.id, game.id, version),
+    onSuccess: refreshSaved,
+    onError: refresh,
+  });
 
   const gameOrganizer = playerId === game.creatorId;
   const correction = useGameCorrection(competition.id, game, playerId);
-  const canCorrect =
+  const hasRematch = competition.games.some(
+    ({ rematchOfId }) => rematchOfId === game.id,
+  );
+  const finishVersion =
     gameOrganizer &&
-    competition.status === "open" &&
-    !competition.games.some(({ rematchOfId }) => rematchOfId === game.id);
+    game.status === "finished" &&
+    !hasRematch &&
+    game.dismissalRevision === undefined
+      ? game.historyVersion
+      : undefined;
+  const canCorrect =
+    gameOrganizer && competition.status === "open" && !hasRematch;
   const competitionOrganizer = playerId === competition.organizer.id;
   const canScore =
     gameOrganizer &&
@@ -147,7 +162,10 @@ function Scoreboard({
   const correctionBusy =
     correction.pending || (canCorrect && Boolean(correction.retry));
   const gameWritePending =
-    point.isPending || abandon.isPending || rematch.isPending;
+    point.isPending ||
+    abandon.isPending ||
+    rematch.isPending ||
+    finish.isPending;
 
   return (
     <section aria-label="Scoreboard" className="panel space-y-4">
@@ -380,8 +398,26 @@ function Scoreboard({
         </div>
       </dialog>
       {rematch.error && <RequestError error={rematch.error} />}
+      {finish.error && <RequestError error={finish.error} />}
       {game.status === "finished" && (
         <div className="flex flex-col items-center gap-2">
+          {finishVersion !== undefined && (
+            <button
+              type="button"
+              className="action"
+              disabled={gameWritePending || correctionBusy}
+              onClick={() =>
+                finish.mutate(finishVersion, {
+                  onSuccess: () =>
+                    navigate(competitionHref(competition.id), {
+                      replace: true,
+                    }),
+                })
+              }
+            >
+              {finish.isPending ? "Finishing…" : "Finish"}
+            </button>
+          )}
           {gameOrganizer && competition.status === "open" && (
             <button
               type="button"
@@ -421,6 +457,7 @@ export function CompetitionScoreboard({ playerId }: { playerId: string }) {
       backTo={competitionHref(id)}
       backLabel="Back to competition"
       showHeaderRefresh={false}
+      refreshEnded
     >
       {(competition, refresh, refreshing) => {
         const game = competition.games.find((item) => item.id === gameId);

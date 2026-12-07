@@ -263,6 +263,9 @@ private fun ManagementPage(
             if (state.pendingGame == game) {
                 item { ScoreButton("Retry same action", state.canRetry, onClick = state::retry) }
             } else {
+                if (snapshot.canFinish) {
+                    item { ScoreButton("Finish", state.canWrite, prominent = true) { state.finish(snapshot) } }
+                }
                 state.correctionTarget(snapshot, WatchCommandKind.Undo)?.let { target ->
                     item {
                         ScoreButton("Undo", state.canWrite, detail = target.label) {

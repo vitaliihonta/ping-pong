@@ -2,8 +2,8 @@
 
 ## 1. Backend and D1
 
-- [ ] 1.1 Add the nullable dismissal columns and organizer-only endpoint. Verify existing rows, stale version rejection, unauthorized callers, retries, and a race with undo or rematch against isolated D1.
-- [ ] 1.2 Expose the saved dismissal revision and publish the existing competition revision hint. Verify that a retry advances the revision once and a client can recover by fetching the snapshot after a missed hint.
+- [x] 1.1 Add the nullable dismissal columns and organizer-only endpoint. Verify existing rows, stale version rejection, unauthorized callers, retries, and a race with undo or rematch against isolated D1.
+- [x] 1.2 Expose the saved dismissal revision and publish the existing competition revision hint. Verify that a retry advances the revision once and a client can recover by fetching the snapshot after a missed hint.
 
 ## 2. Web
 

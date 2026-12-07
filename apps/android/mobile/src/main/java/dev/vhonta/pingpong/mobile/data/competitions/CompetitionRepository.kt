@@ -28,6 +28,9 @@ internal class CompetitionRepository {
     suspend fun abandonGame(token: String, id: String, gameId: String) =
         withContext(Dispatchers.IO) { CompetitionApiClient(token).abandonGame(id, gameId) }
 
+    suspend fun dismissGame(token: String, id: String, gameId: String, version: Long) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).dismissGame(id, gameId, version) }
+
     suspend fun endCompetition(token: String, id: String) =
         withContext(Dispatchers.IO) { CompetitionApiClient(token).endCompetition(id) }
 

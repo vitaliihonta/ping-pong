@@ -35,7 +35,7 @@ internal class CompetitionState {
         val current = detail ?: return
         if (saved.summary.id == current.summary.id && saved.revision >= current.revision &&
             (current.summary.isOpen || !saved.summary.isOpen)) {
-            followRematch(saved, viewerId)
+            followGameNavigation(saved, viewerId)
             if (!saved.summary.isOpen) {
                 detail = saved
                 return
@@ -49,7 +49,7 @@ internal class CompetitionState {
         }
     }
 
-    private fun followRematch(saved: Competition, viewerId: String?) {
+    private fun followGameNavigation(saved: Competition, viewerId: String?) {
         val sourceId = selectedGameId ?: return
         val baseline = scoreboardRevision
         if (baseline == null) {
@@ -60,8 +60,12 @@ internal class CompetitionState {
         if (source.scores.none { it.playerId == viewerId }) return
         val rematch = saved.games
             .filter { it.rematchOfId == sourceId && (it.createdRevision ?: 0) in (baseline + 1)..saved.revision }
-            .maxByOrNull { it.createdRevision ?: 0 } ?: return
-        selectGame(rematch.id, saved.revision)
+            .maxByOrNull { it.createdRevision ?: 0 }
+        if (rematch != null) {
+            selectGame(rematch.id, saved.revision)
+        } else if (source.dismissalRevision?.let { it > baseline && it <= saved.revision } == true) {
+            selectGame(null)
+        }
     }
 
     fun applyEnd(saved: Competition) {

@@ -54,3 +54,10 @@ export class CorrectGame {
   @IsUUID("4")
   targetId!: string;
 }
+
+export class DismissGame {
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  expectedHistoryVersion!: number;
+}

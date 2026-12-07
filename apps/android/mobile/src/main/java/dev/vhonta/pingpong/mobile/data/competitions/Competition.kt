@@ -39,7 +39,13 @@ internal data class CompetitionGame(
     val createdRevision: Long?,
     val historyVersion: Long?,
     val history: GameHistory?,
+    val dismissalRevision: Long? = null,
 )
+
+internal fun Competition.canFinish(game: CompetitionGame, viewerId: String?) =
+    game.creatorId == viewerId && game.status == CompetitionGameStatus.Finished &&
+        game.winnerId != null && game.historyVersion != null && game.dismissalRevision == null &&
+        games.none { it.rematchOfId == game.id }
 
 internal data class CompetitionGameSetup(val firstPlayerId: String, val secondPlayerId: String, val target: Int)
 

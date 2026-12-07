@@ -10,6 +10,7 @@ export type CompetitionGame = {
   rematchOfId?: string | null;
   createdRevision?: number | null;
   historyVersion?: number;
+  dismissalRevision?: number;
   history?: GameHistory;
   players: { id: string; score: number }[];
   tied: boolean;

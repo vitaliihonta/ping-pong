@@ -1513,6 +1513,38 @@ async function checkCompetitionApi(
   }
 
   const finished11 = await finishAtDeuce(game11, 1);
+  const dismiss = (game, options = {}) =>
+    request(`${competitionPath}/games/${game.id}/dismiss`, {
+      email: pat,
+      data: { expectedHistoryVersion: game.historyVersion },
+      ...options,
+    });
+  const beforeDismissal = await savedRevision();
+  await dismiss(finished11, {
+    email: sam,
+    status: 403,
+    code: "NOT_GAME_ORGANIZER",
+  });
+  await dismiss(
+    { ...finished11, historyVersion: finished11.historyVersion - 1 },
+    {
+      status: 409,
+      code: "FINISH_UNAVAILABLE",
+    },
+  );
+  assert.equal(await savedRevision(), beforeDismissal);
+  const dismissed11 = { ...finished11, dismissalRevision: beforeDismissal + 1 };
+  assert.deepEqual(
+    await Promise.all([dismiss(finished11), dismiss(finished11)]),
+    [dismissed11, dismissed11],
+  );
+  assert.equal(await savedRevision(), dismissed11.dismissalRevision);
+  assert.deepEqual(
+    (await request(competitionPath, { email: sam })).games.find(
+      ({ id }) => id === game11.id,
+    ),
+    dismissed11,
+  );
   const rematch = (game, options = {}) =>
     request(`${options.path ?? competitionPath}/games/${game.id}/rematch`, {
       email: pat,
@@ -1539,10 +1571,14 @@ async function checkCompetitionApi(
     code: "COMPETITION_GAME_NOT_FOUND",
   });
   const finished21 = await finishAtDeuce(game21, 0);
-  const replay = await rematch(finished21, {
-    email: pat,
-    data: { firstPlayerId: patId, target: 11 },
-  });
+  const [replay] = await Promise.all([
+    rematch(finished21, {
+      email: pat,
+      data: { firstPlayerId: patId, target: 11 },
+    }),
+    dismiss(finished21, { status: [200, 409] }),
+  ]);
+  await dismiss(finished21, { status: 409, code: "FINISH_UNAVAILABLE" });
   assert.notEqual(replay.id, finished21.id);
   assert.equal(replay.competitionId, competition.id);
   assert.equal(replay.rematchOfId, finished21.id);
@@ -1595,7 +1631,7 @@ async function checkCompetitionApi(
   assert.equal(ended.status, "ended");
   assert.ok(Number.isFinite(Date.parse(ended.endedAt)));
   const results = new Map(ended.games.map((game) => [game.id, game]));
-  assert.deepEqual(results.get(game11.id), finished11);
+  assert.deepEqual(results.get(game11.id), dismissed11);
   assert.deepEqual(results.get(game21.id), {
     ...finished21,
     historyVersion: finished21.historyVersion + 1,

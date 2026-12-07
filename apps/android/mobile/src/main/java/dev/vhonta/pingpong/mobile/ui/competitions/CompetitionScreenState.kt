@@ -13,6 +13,7 @@ import dev.vhonta.pingpong.mobile.data.competitions.CompetitionSummary
 import dev.vhonta.pingpong.mobile.data.competitions.CorrectionAction
 import dev.vhonta.pingpong.mobile.data.competitions.CorrectionDirection
 import dev.vhonta.pingpong.mobile.data.competitions.PointAction
+import dev.vhonta.pingpong.mobile.data.competitions.canFinish
 import dev.vhonta.pingpong.mobile.data.network.ApiFailure
 import dev.vhonta.pingpong.mobile.ui.RequestState
 import dev.vhonta.pingpong.mobile.ui.session.SessionState
@@ -76,6 +77,26 @@ internal class CompetitionScreenState(
             current.games.none { it.rematchOfId == game.id }
     }
 
+    fun canFinish(game: CompetitionGame) =
+        competition?.canFinish(game, session.account?.player?.id) == true
+
+    fun finishGame(game: CompetitionGame) = requests.run("Finish unconfirmed. Check the game before retrying.") {
+        val current = competition ?: return@run
+        val version = game.historyVersion ?: return@run
+        val sessionVersion = session.version
+        if (game.id != competitionGameId || !canFinish(game)) return@run
+        try {
+            session.authenticated { repository.dismissGame(it, current.summary.id, game.id, version) }
+            if (session.version == sessionVersion && competition?.summary?.id == current.summary.id &&
+                competitionGameId == game.id) {
+                savedCompetition.selectGame(null)
+                navigate(CompetitionDestination.Detail)
+            }
+        } finally {
+            requestCompetitionRefresh()
+        }
+    }
+
     fun correctionTarget(game: CompetitionGame, direction: CorrectionDirection) =
         game.history?.takeIf {
             canCorrect(game) && it.version != savedCompetition.rejectedCorrectionVersions[game.id]
@@ -126,7 +147,17 @@ internal class CompetitionScreenState(
 
     private fun startCompetitionWatch() {
         val current = competition ?: return
-        if (!foreground || !viewingDetail || !current.summary.isOpen || watchJob?.isActive == true) return
+        if (!foreground || !viewingDetail || watchJob?.isActive == true) return
+        if (!current.summary.isOpen) {
+            if (competitionGameId == null) return
+            watchJob = scope.launch {
+                while (foreground && viewingDetail && competitionGameId != null) {
+                    requestCompetitionRefresh()
+                    delay(30_000)
+                }
+            }
+            return
+        }
         val subscription = Any()
         activeSubscription = subscription
         watchJob = scope.launch { watchCompetition(current.summary.id, subscription) }
@@ -186,10 +217,16 @@ internal class CompetitionScreenState(
                     if (refreshGeneration != generation || session.version != sessionVersion ||
                         !foreground || !viewingDetail) return@launch
                     if (snapshot.revision >= wantedRevision) {
+                        val wasOpen = competition?.summary?.isOpen == true
+                        val selected = competitionGameId
                         savedCompetition.applySnapshot(snapshot, session.account?.player?.id)
+                        if (selected != null && competitionGameId == null) {
+                            navigate(CompetitionDestination.Detail)
+                        }
                         competitionRefreshProblem = null
-                        if (!snapshot.summary.isOpen) {
+                        if (wasOpen && !snapshot.summary.isOpen) {
                             stopCompetitionWatch()
+                            startCompetitionWatch()
                             break
                         }
                     } else if (remainingRetries > 0) {
@@ -297,6 +334,7 @@ internal class CompetitionScreenState(
         cancelCompetitionRefresh()
         savedCompetition.selectGame(id)
         navigate(CompetitionDestination.Scoreboard)
+        startCompetitionWatch()
         requestCompetitionRefresh()
     }
 
