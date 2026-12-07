@@ -6,6 +6,7 @@ export class SpeechClient {
   async transcribe(
     audio: Buffer,
     players: readonly { id: string; name: string; aliases: string[] }[],
+    utteranceId: string,
   ) {
     const response = await fetch(
       "http://ping-pong-speech.internal/transcribe",
@@ -13,6 +14,7 @@ export class SpeechClient {
         method: "POST",
         headers: {
           "Content-Type": "audio/wav",
+          "X-Voice-Utterance-Id": utteranceId,
           "X-Voice-Players": encodeURIComponent(
             JSON.stringify(
               players.map(({ id, name, aliases }) => ({
@@ -37,7 +39,7 @@ export class SpeechClient {
       throw apiError(
         503,
         "SPEECH_UNAVAILABLE",
-        "Cloudflare voice scoring is unavailable. Arm voice again to retry.",
+        "Cloudflare voice scoring is temporarily unavailable.",
       );
     const payload = await response.json().catch(() => null);
     if (

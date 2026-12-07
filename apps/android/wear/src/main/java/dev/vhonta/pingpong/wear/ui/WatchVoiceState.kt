@@ -6,7 +6,10 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import dev.vhonta.pingpong.scoreboard.VoiceOutcome
+import dev.vhonta.pingpong.scoreboard.VoiceStage
 import dev.vhonta.pingpong.scoreboard.WatchGame
+import dev.vhonta.pingpong.scoreboard.recordVoice
 import dev.vhonta.pingpong.wear.data.WatchAudioCapture
 import dev.vhonta.pingpong.wear.data.WatchCapture
 import dev.vhonta.pingpong.wear.data.WatchVoicePhoneClient
@@ -40,13 +43,21 @@ internal class WatchVoiceState(
     private val onSaved: () -> Unit,
     private val onTryAgain: () -> Unit,
 ) {
+    private data class Utterance(
+        val historyVersion: Long,
+        val id: String = UUID.randomUUID().toString(),
+        val started: Long = SystemClock.elapsedRealtime(),
+    )
+
     private class Session(
         val game: WatchGame,
         val phoneId: String,
         val preview: Boolean,
     ) {
         val id = UUID.randomUUID().toString()
-        var historyVersion = 0L
+        val started = SystemClock.elapsedRealtime()
+        var utterance: Utterance? = null
+        var captureReady = false
         var request: Job? = null
         var captureActivity by mutableStateOf<VoiceActivity?>(null)
         var waiting by mutableStateOf(false)
@@ -78,7 +89,7 @@ internal class WatchVoiceState(
         scope.launch {
             snapshotFlow { scoreboard.voiceGame }.collect { game ->
                 val current = session
-                if (current != null && current.game != game) stopCapture(unavailable(current.game))
+                if (current != null && current.game != game) stopUnavailable(current.game)
             }
         }
         scope.launch {
@@ -111,7 +122,7 @@ internal class WatchVoiceState(
     fun mute(game: WatchGame) {
         preferences.setEnabled(game.accountId, false)
         enabledAccounts[game.accountId] = false
-        stopCapture("Voice muted")
+        stopCapture("Voice muted", VoiceOutcome.Muted)
     }
 
     fun preview(game: WatchGame) {
@@ -142,7 +153,7 @@ internal class WatchVoiceState(
         foreground = null
         previewGame = null
         scoreCheck = null
-        stopCapture("Voice paused while the watch app is in the background.")
+        stopCapture("Voice paused while the watch app is in the background.", VoiceOutcome.Background)
     }
 
     fun pendingSave(game: WatchGame): String? =
@@ -170,7 +181,7 @@ internal class WatchVoiceState(
         microphoneAllowed = hasMicrophonePermission()
         val current = session
         if (current != null) {
-            if (!isCurrent(current)) stopCapture(unavailable(current.game))
+            if (!isCurrent(current)) stopUnavailable(current.game)
             return
         }
         if (foreground?.isActive != true || isWatchLocked()) return
@@ -202,6 +213,7 @@ internal class WatchVoiceState(
         val current = Session(game, phoneId, preview)
         clearFeedback()
         session = current
+        recordVoice(VoiceStage.Session, VoiceOutcome.Started, current.started, current.id)
         status = "Opening microphone…"
         lastHeard = null
         listening = scope.launch {
@@ -220,6 +232,11 @@ internal class WatchVoiceState(
     private fun onCapture(current: Session, event: WatchCapture) {
         when (event) {
             WatchCapture.Ready -> {
+                finishCapture(current, VoiceOutcome.Discarded)
+                if (!current.captureReady) {
+                    current.captureReady = true
+                    recordVoice(VoiceStage.Capture, VoiceOutcome.Ready, current.started, current.id)
+                }
                 recoverAfterRead = null
                 current.captureActivity = VoiceActivity.Listening
                 if (feedbackActivity == null) status = "Listening…"
@@ -227,10 +244,11 @@ internal class WatchVoiceState(
             WatchCapture.Speech -> {
                 clearFeedback()
                 current.captureActivity = VoiceActivity.Recording
-                current.historyVersion = scoreboard.snapshot?.historyVersion ?: 0L
+                current.utterance = Utterance(scoreboard.snapshot?.historyVersion ?: 0L)
                 if (current.request?.isActive != true) status = "Speech detected…"
             }
             WatchCapture.Discarded -> {
+                finishCapture(current, VoiceOutcome.Discarded)
                 current.captureActivity = VoiceActivity.Listening
                 if (current.request?.isActive != true) {
                     status = "Say one short command at a time."
@@ -240,14 +258,15 @@ internal class WatchVoiceState(
             is WatchCapture.Clip -> {
                 current.captureActivity = VoiceActivity.Listening
                 if (current.request?.isActive == true) {
+                    finishCapture(current, VoiceOutcome.Busy)
                     status = "Still processing. Try the command again."
                     return
                 }
-                val version = current.historyVersion
+                val utterance = finishCapture(current, VoiceOutcome.Captured) ?: return
                 current.waiting = true
                 current.request = scope.launch {
                     try {
-                        process(current, version, event.wav)
+                        process(current, utterance, event.wav)
                     } finally {
                         current.waiting = false
                     }
@@ -256,15 +275,24 @@ internal class WatchVoiceState(
         }
     }
 
-    private suspend fun process(current: Session, version: Long, audio: ByteArray) {
-        val utterance = UUID.randomUUID().toString()
+    private fun finishCapture(current: Session, outcome: VoiceOutcome): Utterance? {
+        val utterance = current.utterance ?: return null
+        current.utterance = null
+        recordVoice(VoiceStage.Capture, outcome, utterance.started, current.id, utterance.id)
+        return utterance
+    }
+
+    private suspend fun process(current: Session, clip: Utterance, audio: ByteArray) {
+        val utterance = clip.id
         val scope = current.game.json().put("sessionId", current.id).put("utteranceId", utterance)
-        val metadata = JSONObject(scope.toString()).put("preview", current.preview).put("historyVersion", version)
+        val metadata = JSONObject(scope.toString()).put("preview", current.preview).put("historyVersion", clip.historyVersion)
         lastHeard = null
         status = "Sending speech to Whisper…"
         var saving = false
+        var started = SystemClock.elapsedRealtime()
         try {
             val reply = phone.transcribe(current.phoneId, metadata, audio)
+            recordVoice(VoiceStage.WatchRelay, VoiceOutcome.Delivered, started, current.id, utterance)
             if (!isCurrent(current)) return
             if (current.preview) lastHeard = reply.optString("transcript").takeIf { it.isNotBlank() }
             status = when (reply.optString("status")) {
@@ -286,6 +314,7 @@ internal class WatchVoiceState(
                     }
                     pendingSaves[current.game] = utterance
                     saving = true
+                    started = SystemClock.elapsedRealtime()
                     status = "Saving score change…"
                     val saved = phone.save(current.phoneId, scope)
                     if (!isCurrent(current)) return
@@ -293,15 +322,18 @@ internal class WatchVoiceState(
                         saved.optString("status") == "saved" && saved.optString("actionId") == utterance -> {
                             clearPendingSave(current.game)
                             scoreboard.refreshVoiceScore(saved.savedWatchSnapshot())
+                            recordVoice(VoiceStage.WatchSave, VoiceOutcome.Saved, started, current.id, utterance)
                             onSaved()
                             "${reply.optString("label")} · Saved"
                         }
                         saved.optString("status") == "rejected" -> {
                             clearPendingSave(current.game)
+                            recordVoice(VoiceStage.WatchSave, VoiceOutcome.Rejected, started, current.id, utterance)
                             retryFeedback(current)
                             saved.optString("message").ifBlank { "Command rejected. Try again." }
                         }
                         else -> {
+                            recordVoice(VoiceStage.WatchSave, VoiceOutcome.Unconfirmed, started, current.id, utterance)
                             failed(current, saving = true)
                             return
                         }
@@ -314,10 +346,18 @@ internal class WatchVoiceState(
                 }
             }
         } catch (_: TimeoutCancellationException) {
+            recordVoice(if (saving) VoiceStage.WatchSave else VoiceStage.WatchRelay,
+                if (saving) VoiceOutcome.Unconfirmed else VoiceOutcome.TimedOut,
+                started, current.id, utterance)
             failed(current, saving)
         } catch (cancelled: CancellationException) {
+            recordVoice(if (saving) VoiceStage.WatchSave else VoiceStage.WatchRelay,
+                VoiceOutcome.Cancelled, started, current.id, utterance)
             throw cancelled
         } catch (_: Exception) {
+            recordVoice(if (saving) VoiceStage.WatchSave else VoiceStage.WatchRelay,
+                if (saving) VoiceOutcome.Unconfirmed else VoiceOutcome.Failed,
+                started, current.id, utterance)
             failed(current, saving)
         }
     }
@@ -326,7 +366,7 @@ internal class WatchVoiceState(
         if (saving) scoreboard.refreshVoiceScore()
         if (session !== current) return
         if (saving) {
-            stopCapture("Save unconfirmed. Check the score before repeating.")
+            stopCapture("Save unconfirmed. Check the score before repeating.", VoiceOutcome.Unconfirmed)
             checkScore(current.game)
             showFeedback(VoiceActivity.Unconfirmed)
         } else {
@@ -340,7 +380,7 @@ internal class WatchVoiceState(
         if (current.preview) previewGame = null
         recoverAfterRead = current.game to scoreboard.snapshotReads
         retryAt = SystemClock.elapsedRealtime() + 2_000
-        stopCapture(message)
+        stopCapture(message, VoiceOutcome.Failed)
         scoreboard.refreshVoiceScore()
     }
 
@@ -369,10 +409,12 @@ internal class WatchVoiceState(
         feedbackActivity = null
     }
 
-    private fun stopCapture(message: String) {
+    private fun stopCapture(message: String, outcome: VoiceOutcome = VoiceOutcome.Cancelled) {
         clearFeedback()
         status = message
         val current = session ?: return
+        finishCapture(current, VoiceOutcome.Discarded)
+        recordVoice(VoiceStage.Session, outcome, current.started, current.id)
         session = null
         current.request?.cancel()
         listening?.cancel()
@@ -382,6 +424,14 @@ internal class WatchVoiceState(
     private fun isCurrent(current: Session) = session === current && scoreboard.voiceGame == current.game &&
         scoreboard.voicePhoneId == current.phoneId && !isWatchLocked() && hasMicrophonePermission() &&
         foreground?.isActive == true
+
+    private fun stopUnavailable(game: WatchGame) = stopCapture(unavailable(game), when {
+        scoreboard.selected != game -> VoiceOutcome.ScopeChanged
+        isWatchLocked() -> VoiceOutcome.Locked
+        !hasMicrophonePermission() -> VoiceOutcome.PermissionLost
+        scoreboard.connection != null -> VoiceOutcome.LinkLost
+        else -> VoiceOutcome.ScopeChanged
+    })
 
     private fun unavailable(game: WatchGame) = when {
         scoreboard.selected != game -> "Voice stopped when the game or account changed."

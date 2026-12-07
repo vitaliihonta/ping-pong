@@ -9,7 +9,7 @@
 
 - [x] 2.1 Add the authenticated selected-game scoreboard projection, using a consistent D1 read and the existing scoring eligibility rules. Verify participant read-only access, organizer actions, closed and rematched games, and rejection for a different game or an unauthorized caller in the D1 integration suite.
 - [x] 2.2 Allow the original organizer to request confirmation of a scoped utterance from committed game commands. Verify that accepted points and undo can be correlated with the saved snapshot, repeated actions remain idempotent, and absent or foreign IDs cannot be reported as confirmed.
-- [ ] 2.3 Emit structured prepare, recognition, and save outcomes and timing under the existing observability configuration. Verify with a sample trace that request bodies, audio, transcripts, spoken aliases, and credentials are excluded.
+- [x] 2.3 Emit structured prepare, recognition, and save outcomes and timing under the existing observability configuration. Verify with a sample trace that request bodies, audio, transcripts, spoken aliases, and credentials are excluded.
 
 ## 3. Android phone relay and shared Wear protocol
 
@@ -24,7 +24,7 @@
 - [ ] 4.3 Preserve the original utterance ID for an uncertain save across a restart and reconcile before re-enabling new voice actions. Simulate a commit with a dropped response and a save that never reaches the API. Verify the watch displays the appropriate recovery action and does not add a duplicate point.
 - [x] 4.4 Drive the three-second switch-hands visual cue from the existing speech boundary and theme it with Uchiha tokens. Verify both participants, undo and replay of a boundary, reconnect, reduced motion, and the fallback when local speech is unavailable.
 - [x] 4.5 Render Uchiha listening, recording, waiting, and failure glows with accessible states. Add the local retry cue, preserve unknown-save feedback, and ensure the watch cannot interpret either of its own spoken cues. Verify on a round Wear target with reduced motion and muted audio.
-- [ ] 4.6 Record local capture, discard, interruption, and resume outcomes without audio or transcripts. Verify one capture failure, one phone relay failure, and one recognition failure can be distinguished by their correlated diagnostics.
+- [x] 4.6 Record local capture, discard, interruption, and resume outcomes without audio or transcripts. Verify one capture failure, one phone relay failure, and one recognition failure can be distinguished by their correlated diagnostics.
 
 ## 5. Cross-device verification
 

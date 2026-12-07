@@ -77,7 +77,7 @@ export class CompetitionVoiceService {
         text: transcript,
         command,
         playerId,
-      } = await this.speech.transcribe(audio, game.players);
+      } = await this.speech.transcribe(audio, game.players, input.utteranceId);
       if (command === "none") return { status: "unclear", transcript } as const;
 
       let action: PreparedAction;
