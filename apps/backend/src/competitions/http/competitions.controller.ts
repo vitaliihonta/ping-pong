@@ -7,7 +7,9 @@ import {
   HttpCode,
   Inject,
   Param,
+  ParseUUIDPipe,
   Post,
+  Query,
   Res,
 } from "@nestjs/common";
 import { identityHeader } from "../../identity.ts";
@@ -78,6 +80,18 @@ export class CompetitionsController {
   ) {
     await this.players.require(identity);
     return this.competitions.gameHistory(id, gameId);
+  }
+
+  @Get(":id/games/:gameId/scoreboard")
+  async scoreboard(
+    @Headers(identityHeader) identity: string | undefined,
+    @Param("id") id: string,
+    @Param("gameId") gameId: string,
+    @Query("actionId", new ParseUUIDPipe({ version: "4", optional: true }))
+    actionId?: string,
+  ) {
+    const actor = await this.players.require(identity);
+    return this.competitions.scoreboard(actor.id, id, gameId, actionId);
   }
 
   @Post(":id/games")

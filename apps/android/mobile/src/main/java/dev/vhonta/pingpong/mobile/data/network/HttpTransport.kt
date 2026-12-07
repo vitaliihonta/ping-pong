@@ -36,13 +36,14 @@ internal fun requestBytes(
     accept: String = "application/json",
     responseLimit: Int = 0,
     readTimeoutMillis: Int = 10_000,
+    connectTimeoutMillis: Int = 10_000,
 ): ByteArray {
     val url = URL(endpoint)
     check(url.protocol == "https") { "Requests must use HTTPS" }
     val connection = url.openConnection() as HttpURLConnection
     try {
         connection.instanceFollowRedirects = false
-        connection.connectTimeout = 10_000
+        connection.connectTimeout = connectTimeoutMillis
         connection.readTimeout = readTimeoutMillis
         connection.setRequestProperty("Accept", accept)
         if (bearer != null) connection.setRequestProperty("Authorization", "Bearer $bearer")

@@ -78,13 +78,14 @@ internal data class WatchSnapshot(
     val dismissalRevision: Long? = null,
     val canFinish: Boolean = false,
     val switchHands: Boolean = false,
+    val confirmedActionId: String? = null,
 ) {
     fun json() = JSONObject().put("game", game.json()).put("revision", revision)
         .put("players", JSONArray(players.map { it.json() })).put("result", result)
         .put("organizer", organizer).put("canScore", canScore).put("historyVersion", historyVersion)
         .put("undo", undo?.json()).put("redo", redo?.json())
         .put("dismissalRevision", dismissalRevision).put("canFinish", canFinish)
-        .put("switchHands", switchHands)
+        .put("switchHands", switchHands).put("confirmedActionId", confirmedActionId)
 
     companion object {
         fun read(data: JSONObject): WatchSnapshot {
@@ -101,6 +102,7 @@ internal data class WatchSnapshot(
                 if (data.isNull("dismissalRevision")) null else data.getLong("dismissalRevision"),
                 data.optBoolean("canFinish"),
                 data.optBoolean("switchHands"),
+                if (data.isNull("confirmedActionId")) null else data.uuid("confirmedActionId"),
             )
         }
     }

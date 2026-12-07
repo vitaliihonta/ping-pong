@@ -34,6 +34,7 @@ internal class WatchScoreboardState(
     private val commandStore: PendingWatchCommandStore,
     private val announceSwitchHands: () -> Unit,
     private val stopSwitchHands: () -> Unit,
+    private val pendingVoiceActionId: (WatchGame) -> String?,
 ) {
     var created by mutableStateOf<WatchGame?>(null)
         private set
@@ -55,6 +56,7 @@ internal class WatchScoreboardState(
         private set
 
     private var phoneId: String? = null
+    private var phoneReachable = false
     private var accountId by mutableStateOf<String?>(null)
     private var pending by mutableStateOf(commandStore.load())
     private var rejectedCorrection by mutableStateOf<Pair<WatchGame, Long>?>(null)
@@ -63,6 +65,7 @@ internal class WatchScoreboardState(
     private var viewRevision: Long? = null
     private var highestViewedPoints = 0L
     private var poll: Job? = null
+    private var reading: Job? = null
     private var action: Job? = null
     private var switchHandsTimer: Job? = null
     private var stopListening: (() -> Unit)? = null
@@ -80,7 +83,9 @@ internal class WatchScoreboardState(
         }?.game
     val voicePhoneId get() = phoneId.takeIf { voiceGame != null }
 
-    fun refreshVoiceScore() { refresh.trySend(Unit) }
+    fun refreshVoiceScore(confirmed: WatchSnapshot? = null) {
+        if (confirmed == null || !applySnapshot(confirmed, fromRead = false)) refresh.trySend(Unit)
+    }
 
     private fun showSwitchHands() {
         switchHandsTimer?.cancel()
@@ -106,14 +111,21 @@ internal class WatchScoreboardState(
         poll = scope.launch {
             while (true) {
                 val started = generation
-                try {
-                    if (!busy) readPhone(started)
-                } catch (_: TimeoutCancellationException) {
-                    if (started == generation) disconnected()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    if (started == generation) disconnected()
+                if (!busy) {
+                    val read = launch {
+                        try {
+                            readPhone(started)
+                        } catch (_: TimeoutCancellationException) {
+                            if (started == generation) disconnected()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            if (started == generation) disconnected()
+                        }
+                    }
+                    reading = read
+                    read.join()
+                    reading = null
                 }
                 withTimeoutOrNull(4_000L) { refresh.receive() }
             }
@@ -124,6 +136,7 @@ internal class WatchScoreboardState(
         generation++
         clearSwitchHands()
         poll?.cancel()
+        phoneReachable = false
         action?.cancel()
         stopListening?.invoke()
         stopListening = null
@@ -134,6 +147,7 @@ internal class WatchScoreboardState(
     fun select(game: WatchGame) {
         if (busy || game.accountId != accountId || connection != null) return
         generation++
+        reading?.cancel()
         clearSwitchHands()
         selected = game
         snapshot = null
@@ -147,6 +161,7 @@ internal class WatchScoreboardState(
     fun showOffers() {
         if (busy) return
         generation++
+        reading?.cancel()
         clearSwitchHands()
         selected = null
         snapshot = null
@@ -159,7 +174,8 @@ internal class WatchScoreboardState(
     }
 
     private suspend fun readPhone(started: Int) {
-        val current = phone.find(phoneId ?: pending?.phoneId)
+        val current = phoneId.takeIf { selected != null && phoneReachable }
+            ?: phone.find(phoneId ?: pending?.phoneId)?.id
         if (started != generation) return
         if (current == null) {
             val legacy = invitations.pending()
@@ -179,42 +195,25 @@ internal class WatchScoreboardState(
             return
         }
         val previousPhone = phoneId ?: pending?.phoneId
-        if (previousPhone != null && previousPhone != current.id) clearAccount()
-        phoneId = current.id
+        if (previousPhone != null && previousPhone != current) clearAccount()
+        phoneId = current
+        phoneReachable = true
         val game = selected
         if (game == null) {
-            val reply = phone.request(current.id, "offers")
-            if (started == generation) readOffers(current.id, reply)
+            val reply = phone.request(current, "offers")
+            if (started == generation) readOffers(current, reply)
             return
         }
 
-        val reply = phone.request(current.id, "snapshot", game.json())
+        val request = game.json().put("pendingVoiceActionId", pendingVoiceActionId(game))
+        val reply = phone.request(current, "snapshot", request)
         if (started != generation) return
         when (reply.getString("status")) {
             "ok" -> {
                 val saved = WatchSnapshot.read(reply.getJSONObject("snapshot"))
-                val previous = snapshot
-                if (saved.game != game || saved.revision < (previous?.revision ?: 0L)) return
-                val baseline = viewRevision ?: saved.revision.also { viewRevision = it }
-                if (saved.dismissalRevision?.let { it > baseline && it <= saved.revision } == true) {
-                    if (pending?.command?.kind == WatchCommandKind.Finish && pendingGame == game) clearPending()
-                    showOffers()
-                    return
-                }
-                val followingGame = previous != null && saved.revision > previous.revision &&
-                    (connection == null || connection == REFRESHING_SCORE)
-                snapshot = saved
-                snapshotReads++
-                connection = null
-                val totalPoints = saved.players.sumOf { it.score }
-                if (saved.result != null) {
-                    clearSwitchHands()
-                } else if (followingGame && saved.switchHands && totalPoints > highestViewedPoints) {
-                    showSwitchHands()
-                }
-                highestViewedPoints = maxOf(highestViewedPoints, totalPoints)
+                if (!applySnapshot(saved, fromRead = true) || selected != game) return
                 val unconfirmed = pending
-                if (reconcile && unconfirmed?.phoneId == current.id && unconfirmed.command.game == game) {
+                if (reconcile && unconfirmed?.phoneId == current && unconfirmed.command.game == game) {
                     reconcile = false
                     send(unconfirmed, automatic = true)
                 }
@@ -227,6 +226,31 @@ internal class WatchScoreboardState(
             }
             else -> handleStatus(reply)
         }
+    }
+
+    private fun applySnapshot(saved: WatchSnapshot, fromRead: Boolean): Boolean {
+        val game = selected ?: return false
+        val previous = snapshot
+        if (saved.game != game || game.accountId != accountId || saved.revision < (previous?.revision ?: 0L)) return false
+        val baseline = viewRevision ?: saved.revision.also { viewRevision = it }
+        if (saved.dismissalRevision?.let { it > baseline && it <= saved.revision } == true) {
+            if (pending?.command?.kind == WatchCommandKind.Finish && pendingGame == game) clearPending()
+            showOffers()
+            return true
+        }
+        val followingGame = previous != null && saved.revision > previous.revision &&
+            (connection == null || connection == REFRESHING_SCORE)
+        snapshot = saved
+        if (fromRead) snapshotReads++
+        connection = null
+        val totalPoints = saved.players.sumOf { it.score }
+        if (saved.result != null) {
+            clearSwitchHands()
+        } else if (followingGame && saved.switchHands && totalPoints > highestViewedPoints) {
+            showSwitchHands()
+        }
+        highestViewedPoints = maxOf(highestViewedPoints, totalPoints)
+        return true
     }
 
     private fun readOffers(currentPhoneId: String, reply: JSONObject) {
@@ -332,14 +356,17 @@ internal class WatchScoreboardState(
     private fun send(unconfirmed: PendingWatchCommand, automatic: Boolean) {
         busy = true
         generation++
+        if (!automatic) reading?.cancel()
         feedback = null
         action = scope.launch {
+            var confirmed: WatchSnapshot? = null
             try {
                 val reply = phone.request(unconfirmed.phoneId, "command", unconfirmed.command.json())
                 when (reply.getString("status")) {
                     "saved" -> {
                         if (reply.optString("actionId") == unconfirmed.command.actionId) {
                             clearPending()
+                            confirmed = reply.savedWatchSnapshot()
                         } else uncertain(automatic)
                     }
                     "invalid", "missing", "rejected" -> {
@@ -362,8 +389,10 @@ internal class WatchScoreboardState(
                 uncertain(automatic)
             } finally {
                 busy = false
-                if (connection == null) connection = REFRESHING_SCORE
-                refresh.trySend(Unit)
+                if (confirmed?.let { applySnapshot(it, fromRead = false) } != true) {
+                    if (connection == null) connection = REFRESHING_SCORE
+                    refresh.trySend(Unit)
+                }
             }
         }
     }
@@ -390,6 +419,7 @@ internal class WatchScoreboardState(
     }
 
     private fun disconnected() {
+        phoneReachable = false
         clearSwitchHands()
         if (connection == null && pending != null) reconcile = true
         connection = if (snapshot == null) "Could not reach the phone" else "Phone disconnected. Score may be out of date."
@@ -418,3 +448,6 @@ internal class WatchScoreboardState(
         commandStore.clear()
     }
 }
+
+internal fun JSONObject.savedWatchSnapshot(): WatchSnapshot? =
+    optJSONObject("snapshot")?.let { runCatching { WatchSnapshot.read(it) }.getOrNull() }

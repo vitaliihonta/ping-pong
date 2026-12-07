@@ -97,6 +97,18 @@ const competitionQueries = {
       JOIN players AS p ON p.id IN (g.first_player_id, g.second_player_id)
       WHERE g.competition_id = ${competitionId} AND g.id = ${gameId}
       ORDER BY p.display_name, p.id`,
+  scoreboardFlags: (
+    competitionId: string,
+    gameId: string,
+    actorId: string,
+    actionId: string | null,
+  ) =>
+    sql<{ rematched: 0 | 1; confirmed: 0 | 1 }>`
+      SELECT
+        EXISTS (SELECT 1 FROM competition_games WHERE competition_id = g.competition_id AND rematch_of_id = g.id) AS rematched,
+        EXISTS (SELECT 1 FROM game_commands WHERE game_id = g.id AND command_id = ${actionId}
+          AND actor_id = ${actorId} AND kind IN ('award_point', 'undo')) AS confirmed
+      FROM competition_games AS g WHERE g.competition_id = ${competitionId} AND g.id = ${gameId}`,
   create: (
     id: string,
     name: string,
@@ -274,6 +286,29 @@ export class CompetitionsDao {
           .compile(queries),
       ]);
     return { competition, game, players, commands };
+  }
+
+  async scoreboard(
+    competitionId: string,
+    gameId: string,
+    actorId: string,
+    actionId: string | null,
+  ) {
+    const [[competition], [game], players, commands, [flags]] =
+      await this.database.batch([
+        competitionQueries.find(competitionId).compile(queries),
+        competitionQueries
+          .gameWithHistory(competitionId, gameId)
+          .compile(queries),
+        competitionQueries.voicePlayers(competitionId, gameId).compile(queries),
+        historyQueries
+          .corrections(competitionId, actorId, gameId)
+          .compile(queries),
+        competitionQueries
+          .scoreboardFlags(competitionId, gameId, actorId, actionId)
+          .compile(queries),
+      ]);
+    return { competition, game, players, commands, flags };
   }
 
   async gameHistory(competitionId: string, gameId: string) {

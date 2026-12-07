@@ -1634,18 +1634,71 @@ async function checkCompetitionApi(
   });
   const firstPoint = randomUUID();
   const secondPoint = randomUUID();
+  const wearScoreboard = (game, options = {}) =>
+    request(
+      `${options.path ?? competitionPath}/games/${game.id}/scoreboard${options.actionId === undefined ? "" : `?actionId=${options.actionId}`}`,
+      { email: pat, ...options },
+    );
+  const firstView = await wearScoreboard(historyGame, { actionId: firstPoint });
+  assert.equal(firstView.canScore, true);
+  assert.deepEqual(firstView.game, {
+    accountId: patId,
+    competitionId: competition.id,
+    gameId: historyGame.id,
+  });
+  assert.equal(firstView.confirmedActionId, undefined);
+  await wearScoreboard(historyGame, { email: undefined, status: 401 });
+  await wearScoreboard(historyGame, {
+    email: alex,
+    status: 403,
+    code: "NOT_GAME_PARTICIPANT",
+  });
+  await wearScoreboard(historyGame, { actionId: "invalid", status: 400 });
+  await wearScoreboard(historyGame, {
+    path: `competitions/${unrelated.id}`,
+    status: 404,
+    code: "COMPETITION_GAME_NOT_FOUND",
+  });
   await point(historyGame, patId, { actionId: firstPoint });
   let corrected = await point(historyGame, samId, { actionId: secondPoint });
-  const correct = (direction, targetId) =>
+  const savedView = await wearScoreboard(historyGame, { actionId: firstPoint });
+  assert.equal(savedView.confirmedActionId, firstPoint);
+  assert.equal(savedView.switchHands, true);
+  assert.deepEqual(
+    savedView.players.map(({ id, score }) => ({ id, score })),
+    corrected.players,
+  );
+  assert.equal(savedView.undo.targetId, secondPoint);
+  const opponentView = await wearScoreboard(historyGame, {
+    email: sam,
+    actionId: firstPoint,
+  });
+  assert.equal(opponentView.canScore, false);
+  assert.equal(opponentView.undo, undefined);
+  assert.equal(opponentView.confirmedActionId, undefined);
+  assert.equal(
+    (await wearScoreboard(racing, { actionId: firstPoint })).confirmedActionId,
+    undefined,
+  );
+  const rematchedView = await wearScoreboard(finished21);
+  assert.equal(rematchedView.canFinish, false);
+  assert.equal(rematchedView.undo, null);
+  const correct = (direction, targetId, actionId = randomUUID()) =>
     request(`${competitionPath}/games/${historyGame.id}/${direction}`, {
       email: pat,
       data: {
-        actionId: randomUUID(),
+        actionId,
         expectedSequence: corrected.historyVersion,
         targetId,
       },
     });
-  corrected = await correct("undo", secondPoint);
+  const firstUndo = randomUUID();
+  corrected = await correct("undo", secondPoint, firstUndo);
+  assert.equal(
+    (await wearScoreboard(historyGame, { actionId: firstUndo }))
+      .confirmedActionId,
+    firstUndo,
+  );
   corrected = await correct("undo", firstPoint);
   assert.deepEqual((await rallyHistory(historyGame)).rallies, []);
   corrected = await correct("redo", firstPoint);
@@ -1676,6 +1729,10 @@ async function checkCompetitionApi(
     point(racing, patId, { actionId: raceAction, status: [200, 409] }),
   ]);
   assert.equal(ended.status, "ended");
+  const closedView = await wearScoreboard(historyGame);
+  assert.equal(closedView.competitionOpen, false);
+  assert.equal(closedView.canScore, false);
+  assert.equal(closedView.undo, null);
   assert.ok(Number.isFinite(Date.parse(ended.endedAt)));
   const results = new Map(ended.games.map((game) => [game.id, game]));
   assert.deepEqual(results.get(game11.id), dismissed11);

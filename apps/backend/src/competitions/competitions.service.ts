@@ -182,6 +182,80 @@ export class CompetitionsService {
     return rallyHistory(requireGame(game), commands);
   }
 
+  async scoreboard(
+    actorId: string,
+    competitionId: string,
+    gameId: string,
+    actionId?: string,
+  ) {
+    const detail = await this.dao.scoreboard(
+      competitionId,
+      gameId,
+      actorId,
+      actionId?.toLowerCase() ?? null,
+    );
+    const competition = requireCompetition(detail.competition);
+    const game = requireGame(detail.game);
+    const organizer = game.creator_id === actorId;
+    if (
+      !organizer &&
+      actorId !== game.first_player_id &&
+      actorId !== game.second_player_id
+    ) {
+      throw apiError(
+        403,
+        "NOT_GAME_PARTICIPANT",
+        "Only the players can open this scoreboard on a watch.",
+      );
+    }
+
+    const saved = gameView(game);
+    const players = saved.players.map(({ id, score }) => ({
+      id,
+      score,
+      name:
+        detail.players.find((player) => player.id === id)?.display_name ?? "",
+    }));
+    const competitionOpen = competition.ended_at === null;
+    const history = organizer
+      ? correctionView(game, detail.commands)
+      : undefined;
+    const total = game.first_score + game.second_score;
+    const winner = players.find((player) => player.id === game.winner_id);
+    const result = {
+      in_progress: null,
+      abandoned: "Game abandoned",
+      finished: winner ? `${winner.name} wins` : "Game finished",
+    }[game.status];
+    return {
+      game: { accountId: actorId, competitionId, gameId },
+      revision: competition.revision,
+      competitionOpen,
+      players,
+      result,
+      organizer,
+      canScore: organizer && competitionOpen && game.status === "in_progress",
+      historyVersion: game.history_version,
+      undo: history?.undo,
+      redo: history?.redo,
+      dismissalRevision: saved.dismissalRevision,
+      canFinish:
+        organizer &&
+        game.status === "finished" &&
+        game.winner_id !== null &&
+        saved.dismissalRevision === undefined &&
+        detail.flags?.rematched === 0,
+      switchHands:
+        game.status === "in_progress" &&
+        total > 0 &&
+        total % (game.target === 11 ? 2 : 5) === 0,
+      ...(organizer &&
+        detail.flags?.confirmed && {
+          confirmedActionId: actionId?.toLowerCase(),
+        }),
+    };
+  }
+
   async voiceGame(actorId: string, competitionId: string, gameId: string) {
     const detail = await this.dao.voiceDetail(competitionId, gameId, actorId);
     const active = requireCompetition(detail.competition);
