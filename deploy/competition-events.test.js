@@ -54,7 +54,7 @@ test("subscriber capacity recovers after cancellation and slow readers are dropp
   await recovered.body.cancel();
 });
 
-test("the local Worker streams through a Durable Object and fans out a normal write", {
+test("the local Worker streams manual and voice writes through a Durable Object", {
   timeout: 10_000,
 }, async (t) => {
   const { Miniflare } = await import("miniflare");
@@ -97,16 +97,19 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
     import { fetchPrivateSite } from "./private-site.js";
     export { CompetitionEvents } from "./worker.js";
 
+    let revision = 8;
     export default {
       fetch(request, env, ctx) {
         const PING_PONG = {
           getByName: () => ({
             fetch(forwarded) {
-              const [, , , competitionId] = new URL(forwarded.url).pathname.split("/");
+              const pathname = new URL(forwarded.url).pathname;
+              const [, , , competitionId] = pathname.split("/");
               if (forwarded.method === "GET") return Response.json({ id: competitionId });
+              if (pathname.endsWith("/voice/prepare")) return Response.json({ status: "ready" });
               return Response.json({ saved: true }, {headers: {
                 "X-Ping-Pong-Competition-Id": competitionId,
-                "X-Ping-Pong-Competition-Revision": "9",
+                "X-Ping-Pong-Competition-Revision": String(++revision),
               }});
             },
           }),
@@ -157,13 +160,37 @@ test("the local Worker streams through a Durable Object and fans out a normal wr
   try {
     for (const viewer of viewers)
       assert.match(await read(viewer), /event: ready/);
-    const response = await local.dispatchFetch(`${paths[0]}/end`, {
+    const game = `${paths[0]}/games/1ba884ed-3f2a-4a14-80ff-00e48a6dfaa3`;
+    const response = await local.dispatchFetch(`${game}/points`, {
       method: "POST",
     });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { saved: true });
     assert.match(await read(viewers[0]), /"revision":9/);
     assert.match(await read(viewers[2]), /"revision":9/);
+
+    const preview = await local.dispatchFetch(`${game}/voice/prepare`, {
+      method: "POST",
+    });
+    assert.deepEqual(await preview.json(), { status: "ready" });
+    // Both voice points and voice undo commit through the same save endpoint.
+    for (const [command, revision] of [
+      ["point", 10],
+      ["undo", 11],
+    ]) {
+      const saved = await local.dispatchFetch(`${game}/voice/save`, {
+        method: "POST",
+        body: JSON.stringify({ command }),
+      });
+      assert.equal(saved.status, 200);
+      assert.deepEqual(await saved.json(), { saved: true });
+      for (const viewer of [viewers[0], viewers[2]]) {
+        assert.equal(
+          await read(viewer),
+          `event: competition-changed\ndata: {"revision":${revision}}\n\n`,
+        );
+      }
+    }
   } finally {
     await Promise.all(viewers.map((viewer) => viewer.cancel()));
   }
