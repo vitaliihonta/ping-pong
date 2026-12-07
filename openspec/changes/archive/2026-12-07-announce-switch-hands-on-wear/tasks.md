@@ -11,4 +11,4 @@
 
 ## 3. Paired verification
 
-- [ ] 3.1 With a paired watch and phone, score from another client through a reminder boundary, verify the cue is audible once and is not captured as a command, and verify reconnect does not replay it.
+- [x] 3.1 With a paired watch and phone, score from another client through a reminder boundary, verify the cue is audible once and is not captured as a command, and verify reconnect does not replay it.
