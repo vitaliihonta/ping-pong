@@ -116,6 +116,11 @@ async function readClip(request) {
   }
 }
 
+export async function readVoiceClip(request) {
+  const bytes = await readClip(request);
+  return bytes && isClip(bytes) ? bytes : null;
+}
+
 function base64(bytes) {
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 8192) {
@@ -133,8 +138,8 @@ export async function fetchSpeech(request, ai) {
   if (!players || request.headers.get("Content-Type") !== "audio/wav")
     return new Response(null, { status: 400 });
 
-  const bytes = await readClip(request);
-  if (!bytes || !isClip(bytes)) return new Response(null, { status: 400 });
+  const bytes = await readVoiceClip(request);
+  if (!bytes) return new Response(null, { status: 400 });
   try {
     const result = await ai.run(whisper, {
       audio: base64(bytes),
