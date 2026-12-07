@@ -1,6 +1,8 @@
 package dev.vhonta.pingpong.wear
 
 import android.app.KeyguardManager
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -17,6 +19,7 @@ import dev.vhonta.pingpong.wear.data.ScoreboardPhoneClient
 import dev.vhonta.pingpong.wear.data.WatchAudioCapture
 import dev.vhonta.pingpong.wear.data.WatchSpeechCue
 import dev.vhonta.pingpong.wear.data.WatchVoicePhoneClient
+import dev.vhonta.pingpong.wear.data.WatchVoicePreferences
 import dev.vhonta.pingpong.wear.ui.WatchScoreboard
 import dev.vhonta.pingpong.wear.ui.WatchScoreboardState
 import dev.vhonta.pingpong.wear.ui.WatchVoiceState
@@ -34,7 +37,9 @@ class MainActivity : ComponentActivity() {
     private val voice by lazy {
         val keyguard = getSystemService(KeyguardManager::class.java)
         WatchVoiceState(lifecycleScope, scoreboard, WatchAudioCapture(), WatchVoicePhoneClient(applicationContext),
+            preferences = WatchVoicePreferences(applicationContext),
             isWatchLocked = { keyguard?.isDeviceLocked == true },
+            hasMicrophonePermission = { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
             suppressCapture = { speech.suppressCapture }, onSaved = ::confirmVoiceScore,
             onTryAgain = speech::tryAgain)
     }
@@ -54,10 +59,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         scoreboard.start()
+        voice.enterForeground()
     }
 
     override fun onStop() {
-        voice.stop("Voice stopped when you left the watch app.")
+        voice.leaveForeground()
         scoreboard.stop()
         super.onStop()
     }

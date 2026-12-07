@@ -23,7 +23,7 @@
 - [ ] 4.2 Replace per-game arming with account-scoped opt-in and mute. Tie automatic listening and recovery to the current authorized game, unlock, foreground state, and microphone permission. Verify new and returning users, denial, preview, spectator access, account changes, and disconnect/reconnect.
 - [ ] 4.3 Preserve the original utterance ID for an uncertain save across a restart and reconcile before re-enabling new voice actions. Simulate a commit with a dropped response and a save that never reaches the API. Verify the watch displays the appropriate recovery action and does not add a duplicate point.
 - [ ] 4.4 Drive the three-second switch-hands visual cue from the existing speech boundary and theme it with Uchiha tokens. Verify both participants, undo and replay of a boundary, reconnect, reduced motion, and the fallback when local speech is unavailable.
-- [ ] 4.5 Render Uchiha listening, recording, waiting, and failure glows with accessible states. Add the local retry cue, preserve unknown-save feedback, and ensure the watch cannot interpret either of its own spoken cues. Verify on a round Wear target with reduced motion and muted audio.
+- [x] 4.5 Render Uchiha listening, recording, waiting, and failure glows with accessible states. Add the local retry cue, preserve unknown-save feedback, and ensure the watch cannot interpret either of its own spoken cues. Verify on a round Wear target with reduced motion and muted audio.
 - [ ] 4.6 Record local capture, discard, interruption, and resume outcomes without audio or transcripts. Verify one capture failure, one phone relay failure, and one recognition failure can be distinguished by their correlated diagnostics.
 
 ## 5. Cross-device verification

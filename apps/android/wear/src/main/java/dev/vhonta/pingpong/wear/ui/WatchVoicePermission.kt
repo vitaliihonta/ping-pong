@@ -13,12 +13,15 @@ import androidx.compose.ui.platform.LocalContext
 import dev.vhonta.pingpong.scoreboard.WatchGame
 
 @Composable
-internal fun rememberVoiceArm(voice: WatchVoiceState, game: WatchGame, onArmed: () -> Unit): (Boolean) -> Unit {
+internal fun rememberVoicePermission(voice: WatchVoiceState, game: WatchGame, onEnabled: () -> Unit): (Boolean) -> Unit {
     val context = LocalContext.current
     var pendingPreview by remember(game) { mutableStateOf<Boolean?>(null) }
 
     fun start(preview: Boolean) {
-        if (voice.start(game, preview) && !preview) onArmed()
+        if (preview) voice.preview(game) else {
+            voice.enable(game)
+            onEnabled()
+        }
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->

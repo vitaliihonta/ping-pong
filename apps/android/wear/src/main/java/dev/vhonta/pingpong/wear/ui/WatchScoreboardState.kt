@@ -1,6 +1,7 @@
 package dev.vhonta.pingpong.wear.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.vhonta.pingpong.scoreboard.WatchCommand
@@ -49,6 +50,8 @@ internal class WatchScoreboardState(
     var busy by mutableStateOf(false)
         private set
     var switchHandsVisible by mutableStateOf(false)
+        private set
+    var snapshotReads by mutableLongStateOf(0L)
         private set
 
     private var phoneId: String? = null
@@ -201,6 +204,7 @@ internal class WatchScoreboardState(
                 val followingGame = previous != null && saved.revision > previous.revision &&
                     (connection == null || connection == REFRESHING_SCORE)
                 snapshot = saved
+                snapshotReads++
                 connection = null
                 val totalPoints = saved.players.sumOf { it.score }
                 if (saved.result != null) {

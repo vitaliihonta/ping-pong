@@ -98,7 +98,7 @@ private fun WatchGameOffers(state: WatchScoreboardState) {
 private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState, voice: WatchVoiceState) {
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
-    val armVoice = rememberVoiceArm(voice, game) { scope.launch { pagerState.scrollToPage(0) } }
+    val requestVoice = rememberVoicePermission(voice, game) { scope.launch { pagerState.scrollToPage(0) } }
     val snapshot = state.snapshot
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -116,7 +116,7 @@ private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState, voice: 
                         PointsPage(snapshot, state, voice)
                     }
                 } else {
-                    ManagementPage(game, snapshot, state, voice, armVoice)
+                    ManagementPage(game, snapshot, state, voice, requestVoice)
                 }
             }
         }
@@ -202,7 +202,7 @@ private fun ManagementPage(
     snapshot: WatchSnapshot?,
     state: WatchScoreboardState,
     voice: WatchVoiceState,
-    armVoice: (Boolean) -> Unit,
+    requestVoice: (Boolean) -> Unit,
 ) {
     val invitation = state.invitation
     val connection = state.connection
@@ -214,17 +214,32 @@ private fun ManagementPage(
         autoCentering = null,
     ) {
         if (snapshot?.organizer == true) {
-            if (voice.active) {
-                item { ScoreButton("Stop voice", enabled = true, prominent = true) { voice.stop() } }
-                item { StatusText(if (voice.preview) "Preview · scores stay unchanged" else "Voice armed") }
+            val eligible = state.voiceGame == game && state.canWrite
+            if (voice.pendingSave(game) != null) {
+                if (voice.scoreChecked(game)) {
+                    item { StatusText(snapshot.players.joinToString("–") { it.score.toString() }) }
+                    item { ScoreButton("Resume voice", enabled = true) { voice.resumeAfterCheck(game) } }
+                } else {
+                    item { ScoreButton("Check score", enabled = connection == null) { voice.checkScore(game) } }
+                }
+                item { StatusText("Save unconfirmed. Review the score before continuing.") }
+            } else if (voice.preview) {
+                item { ScoreButton("Close preview", enabled = true, onClick = voice::closePreview) }
+                item { StatusText("Preview · scores stay unchanged") }
             } else {
-                val canArm = state.voiceGame == game && state.canWrite
-                item {
-                    ScoreButton("Arm voice", canArm, detail = "Cloudflare transcription", prominent = true) {
-                        armVoice(false)
+                if (voice.enabled(game)) {
+                    item { ScoreButton("Mute voice", enabled = true) { voice.mute(game) } }
+                    if (!voice.microphoneAllowed) {
+                        item { ScoreButton("Allow microphone", eligible) { requestVoice(false) } }
+                    }
+                } else {
+                    item {
+                        ScoreButton("Enable voice", eligible, detail = "Cloudflare transcription", prominent = true) {
+                            requestVoice(false)
+                        }
                     }
                 }
-                item { ScoreButton("Preview commands", canArm) { armVoice(true) } }
+                item { ScoreButton("Preview commands", eligible, detail = "Cloudflare transcription") { requestVoice(true) } }
             }
             voice.status?.let { status -> item { StatusText(status) } }
             voice.lastHeard?.let { heard -> item { StatusText("Heard “$heard”") } }
