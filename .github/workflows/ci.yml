@@ -9,9 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  WRANGLER_VERSION: 4.171.1
-
 jobs:
   web:
     name: Web, API, and container
@@ -52,78 +49,3 @@ jobs:
       - run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
       - run: ./gradlew --no-daemon :mobile:lintDebug :mobile:assembleDebug :wear:lintDebug :wear:assembleDebug
-
-  deploy:
-    name: Deploy to Cloudflare
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: [web, android]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: ${{ github.event_name == 'workflow_dispatch' && 'preview' || 'production' }}
-    concurrency:
-      group: cloudflare-${{ github.event_name == 'workflow_dispatch' && 'preview' || 'production' }}
-      queue: max
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - name: Configure the preview Worker
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          PREVIEW_HOST: ${{ vars.CLOUDFLARE_PREVIEW_HOST }}
-          PREVIEW_D1_NAME: ${{ vars.CLOUDFLARE_PREVIEW_D1_NAME }}
-          PREVIEW_D1_ID: ${{ vars.CLOUDFLARE_PREVIEW_D1_ID }}
-          PREVIEW_R2_BUCKET: ${{ vars.CLOUDFLARE_PREVIEW_R2_BUCKET }}
-        run: |
-          jq -e --arg host "$PREVIEW_HOST" --arg name "$PREVIEW_D1_NAME" \
-            --arg id "$PREVIEW_D1_ID" --arg bucket "$PREVIEW_R2_BUCKET" '
-            if ($host | test("^[a-z0-9-]+(\\.[a-z0-9-]+)+$") | not) or
-              ($id | test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$") | not) or
-              $name == "" or $bucket == "" or
-              any(.routes[]; .pattern == $host) or
-              any(.d1_databases[]; .database_id == $id or .database_name == $name) or
-              any(.r2_buckets[]; .bucket_name == $bucket) then
-              error("Configure a separate preview hostname, D1 database, and R2 bucket")
-            else
-              .name += "-preview" |
-              .routes = [{pattern: $host, custom_domain: true}] |
-              .vars.APPLICATION_SESSION_ORIGIN = ("https://" + $host) |
-              (.d1_databases[] | select(.binding == "DB")) |= (.database_name = $name | .database_id = $id) |
-              (.r2_buckets[] | select(.binding == "AVATARS")).bucket_name = $bucket
-            end' wrangler.jsonc > .wrangler-preview.json
-      - name: Apply D1 migrations and deploy
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        shell: bash
-        run: |
-          config=()
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            main_ref="$(git ls-remote origin refs/heads/main)"
-            if [[ "$GITHUB_SHA" != "${main_ref%%$'\t'*}" ]]; then
-              echo "A newer commit is on main. Skipping this deployment."
-              exit 0
-            fi
-          else
-            config=(--config .wrangler-preview.json)
-          fi
-
-          : "${CLOUDFLARE_ACCOUNT_ID:?Set the environment variable in GitHub}"
-          : "${CLOUDFLARE_API_TOKEN:?Set the environment secret in GitHub}"
-          docker info --format '{{.ServerVersion}}'
-          wrangler=(npx --yes "wrangler@$WRANGLER_VERSION")
-
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            pending="$("${wrangler[@]}" d1 migrations list DB --remote)"
-            if [[ "$pending" == *0011_game_event_history.sql* ]]; then
-              echo "::error::Migration 0011 requires a manual cutover before production CI can deploy."
-              exit 1
-            fi
-          fi
-
-          "${wrangler[@]}" d1 migrations apply DB --remote "${config[@]}"
-          "${wrangler[@]}" deploy --keep-vars "${config[@]}"

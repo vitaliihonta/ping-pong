@@ -127,12 +127,18 @@ build while keeping the additive D1 migrations in place.
 
 ### Configure D1 for the container
 
-1. Confirm the Wrangler `DB` binding targets the environment's D1 database.
-2. Before deploying a version that uses a new schema, run
-   `make d1-migrate-remote`. Use `make d1-migrate-local` for a local D1 database.
-3. After deploying, sign in and open `/api/db/health`. Expect
+1. Keep the existing production `database_id` for the `DB` binding in `wrangler.jsonc`. Keep the committed SQL files and filenames in `deploy/migrations`. D1 tracks applied migrations in the database's `d1_migrations` table. [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/)
+2. Before deploying, run `npx wrangler@4.171.1 d1 migrations list DB --remote` from the repository root and review the pending SQL. If `0011_game_event_history.sql` is pending on an existing production database, pause the rollout and plan the cutover. It clears competition and game history and requires stopping the Worker first.
+3. If the pending migrations are ready to apply, run `make d1-migrate-remote` before deploying the code that needs them. Use `make d1-migrate-local` for a local D1 database.
+4. After deploying, sign in and open `/api/db/health`. Expect
    `{"status":"ok"}`. NestJS sends the query over the private container
    intercept to the Worker entrypoint holding the D1 binding.
+
+### Deploy with Cloudflare Workers Builds
+
+Connect the repository to the existing Worker under **Settings → Builds**. Set the production branch to `main`, the root directory to the repository root, and the deploy command to `npx --yes wrangler@4.171.1 deploy --keep-vars`. The Dockerfile builds the API and web app. Keep preview builds off for this Worker. [Deploy containers with Workers Builds](https://developers.cloudflare.com/containers/guides/deploy/#deploy-with-workers-builds)
+
+Require the GitHub CI checks on `main` to gate merges. Workers Builds deploys on a push to `main`, so follow the [D1 migration steps](#configure-d1-for-the-container) before merging code that requires a new schema.
 
 ## Android and Galaxy Watch
 
@@ -214,24 +220,7 @@ If the unexpected label is the organization heading, inspect **Zero Trust → Re
 
 ## GitHub Actions
 
-The [CI workflow](.github/workflows/ci.yml) runs the formatting, type, token, and gateway tests, builds the API, web app, and container, and lints and builds both Android apps. It runs on pull requests, pushes to `main`, and manual runs.
-
-### Cloudflare deployments
-
-1. In **Settings → Environments**, create `production` and restrict it to the `main` branch. Set the environment variable `CLOUDFLARE_ACCOUNT_ID` and the environment secret `CLOUDFLARE_API_TOKEN`.
-2. Scope the API token to the deployment account with Workers Scripts, Containers, and D1 write access. Include Workers Routes write access for the zone when creating or changing a custom domain. [Cloudflare API token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
-3. Verify that the production bindings in `wrangler.jsonc` and the live Worker's Access setup point to the intended resources. CI applies pending D1 migrations before deploying after successful checks on `main`. If migration `0011_game_event_history.sql` is still pending, CI stops. That migration clears competition and game history and requires a manual cutover with the Worker stopped.
-
-For manual previews, create a `preview` GitHub environment with its own API token and account ID. Limit it to trusted branches or require approval. Add these environment variables for the separate preview resources.
-
-| Variable                       | Value                                       |
-| ------------------------------ | ------------------------------------------- |
-| `CLOUDFLARE_PREVIEW_HOST`      | Preview custom hostname, without `https://` |
-| `CLOUDFLARE_PREVIEW_D1_NAME`   | Preview D1 database name                    |
-| `CLOUDFLARE_PREVIEW_D1_ID`     | Preview D1 database ID                      |
-| `CLOUDFLARE_PREVIEW_R2_BUCKET` | Preview private R2 bucket name              |
-
-Configure the preview hostname's Access application in the same Access team and use its own audience and session keys. Follow the [application-session setup](#stage-ping-pong-application-sessions) for details. In **Actions → CI → Run workflow**, select a branch. It deploys to the shared `ping-pong-preview` Worker after checks pass, and the latest manual deployment becomes the active preview.
+The [CI workflow](.github/workflows/ci.yml) runs the formatting, type, token, and gateway tests, builds the API, web app, and container, and lints and builds both Android apps. It runs on pull requests, pushes to `main`, and manual runs. For deployment, see [Cloudflare Workers Builds](#deploy-with-cloudflare-workers-builds).
 
 ### Android releases
 
