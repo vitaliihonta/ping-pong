@@ -239,6 +239,13 @@ function CompetitionRoster({ competition }: { competition: Competition }) {
   );
 }
 
+function newestGameFirst(left: CompetitionGame, right: CompetitionGame) {
+  return (
+    right.createdAt.localeCompare(left.createdAt) ||
+    right.id.localeCompare(left.id)
+  );
+}
+
 export function CompetitionDetail({ playerId }: { playerId: string }) {
   return (
     <CompetitionView
@@ -278,7 +285,7 @@ export function CompetitionDetail({ playerId }: { playerId: string }) {
               <p className="text-muted-foreground">No games yet.</p>
             ) : (
               <ul className="grid gap-2">
-                {competition.games.map((game) => (
+                {[...competition.games].sort(newestGameFirst).map((game) => (
                   <li key={game.id}>
                     <Link
                       to={competitionGameHref(competition.id, game.id)}

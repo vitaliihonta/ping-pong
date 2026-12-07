@@ -222,8 +222,13 @@ internal fun CompetitionDetailScreen(
         }
     }
     Text("Games", style = MaterialTheme.typography.titleMedium)
-    if (competition.games.isEmpty()) Text("No games yet.")
-    competition.games.forEach { game ->
+    val games = remember(competition.games) {
+        competition.games.sortedWith(
+            compareByDescending<CompetitionGame> { it.createdAt }.thenByDescending { it.id },
+        )
+    }
+    if (games.isEmpty()) Text("No games yet.")
+    games.forEach { game ->
         Card(
             onClick = { state.openCompetitionGame(game.id) },
             enabled = !state.busy,

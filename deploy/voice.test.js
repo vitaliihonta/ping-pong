@@ -39,7 +39,7 @@ test("browser clip segmentation calibrates to steady room noise and keeps listen
     ["ready"],
   );
   frames(0.08, 12);
-  frames(0.018, 35); // A 700 ms pause between the player name and “one”.
+  frames(0.018, 49); // A 980 ms pause between the player name and “one”.
   assert.deepEqual(
     events.map(({ type }) => type),
     ["ready", "speech"],
@@ -49,7 +49,11 @@ test("browser clip segmentation calibrates to steady room noise and keeps listen
   assert.equal(events.at(-1).type, "speech");
   frames(0.018, 1);
   frames(0.08, 12);
-  frames(0.018, 50);
+  frames(0.018, 40);
+  frames(0.08, 1); // An isolated sound during the end-of-command pause.
+  frames(0.018, 8);
+  assert.equal(events.at(-1).type, "speech");
+  frames(0.018, 1);
   assert.deepEqual(
     events.map(({ type }) => type),
     ["ready", "speech", "clip", "speech", "clip"],
@@ -161,7 +165,7 @@ test("Gemma receives the transcript and roster and returns a command with an exp
   });
   assert.equal(interpretations, 1);
 
-  transcript = "Скасовано!";
+  transcript = "Скасуй, будь ласка, попередній бал";
   interpretation = { command: "undo", playerId: null };
   assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
     text: transcript,
@@ -169,6 +173,22 @@ test("Gemma receives the transcript and roster and returns a command with an exp
     playerId: null,
   });
   assert.equal(interpretations, 2);
+
+  for (const phrase of ["Point for Zoru.", "Зоруся one!", "Бал для Зоруся"]) {
+    transcript = phrase;
+    assert.deepEqual(await (await fetchSpeech(request(), ai)).json(), {
+      text: phrase,
+      command: "point",
+      playerId: players[1].id,
+    });
+  }
+  transcript = "Скасовано!";
+  assert.equal(
+    (await (await fetchSpeech(request(), ai)).json()).command,
+    "undo",
+  );
+  assert.equal(interpretations, 2, "complete commands bypass Gemma");
+  transcript = "Скасуй, будь ласка, попередній бал";
 
   for (const invalid of [
     { command: "point", playerId: randomUUID() },
@@ -211,12 +231,22 @@ test("Gemma receives the transcript and roster and returns a command with an exp
     { ...players[1], name: "Sam", aliases: [...players[1].aliases, "V"] },
   ];
   interpretation = { command: "point", playerId: players[1].id };
+  const beforeAmbiguous = interpretations;
   for (transcript of ["Point for sam", "Point for V", "Zoru"]) {
     assert.equal(
       (await (await fetchSpeech(request(promptPlayers), ai)).json()).command,
       "none",
     );
   }
+  assert.equal(interpretations, beforeAmbiguous, "shared names bypass Gemma");
+  promptPlayers[0] = { ...promptPlayers[0], name: "Point for Zoru" };
+  transcript = "Point for Zoru";
+  assert.equal(
+    (await (await fetchSpeech(request(promptPlayers), ai)).json()).command,
+    "none",
+    "a bare name that is also a complete scoring phrase stays unclear",
+  );
+  promptPlayers[0] = { ...promptPlayers[0], name: "Sam" };
   transcript = "Point for Zoru";
   assert.equal(
     (await (await fetchSpeech(request(promptPlayers), ai)).json()).playerId,

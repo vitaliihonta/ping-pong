@@ -188,6 +188,8 @@ make d1-migrate-local    # apply D1 migrations to local storage
 make d1-migrate-remote   # apply D1 migrations to the configured remote DB
 make deploy-worker       # deploy Worker and container
 make android-build        # phone and Wear OS debug APKs
+make android-release      # timestamped phone and Wear OS release APKs
+make android-release-desktop  # build release APKs and copy them to Desktop
 make android-mobile-lint  # phone lint
 make android-wear-lint    # Wear OS lint
 make emulator-setup       # install SDK packages and create the AVD
@@ -196,6 +198,8 @@ make emulator-install     # build, install, and launch the phone app
 ```
 
 To install Firefox for browser sign-in, run `./apps/android/emulator install ~/Downloads/firefox-arm64.apk`.
+
+The release targets save APKs in `apps/android/build/releases/` under the build timestamp. Both APK names use the same local `YYYY-MM-DD-HH-MM-SS` suffix, for example `mobile-release-2026-12-07-14-35-20.apk`. `make android-release-desktop` copies that build's APKs to `~/Desktop`. Set `ANDROID_RELEASE_DESKTOP` to use a different destination.
 
 The remote migration and deployment targets act on the Cloudflare account and database selected by Wrangler. Confirm `wrangler.jsonc` points to the intended resources and authenticate Wrangler before running either target. Apply remote migrations before deploying code that needs the schema.
 

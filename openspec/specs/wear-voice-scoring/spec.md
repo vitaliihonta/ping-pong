@@ -35,6 +35,11 @@ After one activation for the selected game, Wear OS and the web scoreboard SHALL
 - **WHEN** the organizer says a player's name, pauses for less than one second, and then says “one”
 - **THEN** both parts reach the recognizer in the same clip and a name alone does not award a point
 
+#### Scenario: A brief sound follows a command
+
+- **WHEN** a brief isolated sound crosses the capture threshold after the organizer finishes speaking
+- **THEN** the watch or web scoreboard can finish the current clip without waiting for another full one-second pause
+
 #### Scenario: A malformed transcript
 
 - **WHEN** Whisper returns `.4 V` or another transcript that lacks a complete accepted command
@@ -94,12 +99,17 @@ The organizer SHALL be able to preview speech from the same microphone and Whisp
 
 ### Requirement: Resolve spoken aliases for the active game's players
 
-For each new interpretation in preview or live scoring, the system SHALL provide Gemma with the two active players' IDs, current display names, and saved aliases. A scoring command that clearly identifies one player by a saved alias SHALL resolve to that player's ID. A bare alias or a command whose player reference fits both players SHALL leave the score and history unchanged.
+For each new interpretation in preview or live scoring, the system SHALL use the two active players' IDs, current display names, and saved aliases. A scoring command that clearly identifies one player by a saved alias SHALL resolve to that player's ID. A bare alias or a command whose player reference fits both players SHALL leave the score and history unchanged. The system SHALL send the roster to Gemma when a command requires natural-language interpretation.
 
 #### Scenario: An alias identifies a player
 
 - **WHEN** the organizer says “Point for V” and V is a saved alias that identifies just one of the two players
 - **THEN** preview shows a point for that player's display name or live scoring awards one point under the existing scoring rules
+
+#### Scenario: A complete scoring phrase matches directly
+
+- **WHEN** the transcript exactly matches a supported scoring phrase for one player's unambiguous name or alias, or a supported undo phrase
+- **THEN** the system resolves the action without waiting for a second model response
 
 #### Scenario: A shared name is ambiguous
 

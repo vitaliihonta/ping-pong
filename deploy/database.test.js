@@ -1115,10 +1115,11 @@ test("NestJS player and competition API persists and authorizes requests through
     await (await prepare(alex, { ...voiceMetadata, preview: true })).json(),
     { status: "preview", transcript: transcription, label: "Point for Sam" },
   );
-  assert.deepEqual(voiceRoster, [
-    { id: alexId, name: "Alex", aliases: [] },
-    { id: samId, name: "Sam", aliases: ["Sami", "Сем"] },
-  ]);
+  assert.equal(
+    voiceRoster,
+    undefined,
+    "preview can match the saved alias directly",
+  );
   await request(`${voice}/save`, {
     email: alex,
     data: attempt,
@@ -1155,11 +1156,10 @@ test("NestJS player and competition API persists and authorizes requests through
     (await (await prepare(alex, voiceMetadata)).json()).status,
     "ready",
   );
-  assert.deepEqual(voiceRoster[1], {
-    id: samId,
-    name: "Sam Updated",
-    aliases: ["Sampo"],
-  });
+  assert.deepEqual(voiceRoster, [
+    { id: alexId, name: "Alex", aliases: [] },
+    { id: samId, name: "Sam Updated", aliases: ["Sampo"] },
+  ]);
   const firstVoiceSave = await request(`${voice}/save`, {
     email: alex,
     data: attempt,
@@ -1589,10 +1589,7 @@ async function checkCompetitionApi(
     ),
   );
   const rematchSnapshot = await request(competitionPath, { email: sam });
-  assert.deepEqual(
-    rematchSnapshot.games.find(({ id }) => id === replay.id),
-    replay,
-  );
+  assert.deepEqual(rematchSnapshot.games[0], replay);
   assert.equal(replay.creatorId, patId);
   assert.equal(replay.target, 21);
   assert.equal(replay.status, "in_progress");

@@ -151,7 +151,12 @@ Every game SHALL belong to exactly one existing competition. The system SHALL ex
 #### Scenario: Browse games for a competition
 
 - **WHEN** a registered player opens a competition on web or Android phone
-- **THEN** the client displays the games belonging to that competition
+- **THEN** the client displays that competition's games by creation time, newest first, with a consistent order for games created at the same time
+
+#### Scenario: A game or rematch is added
+
+- **WHEN** a saved game or rematch first appears in the competition's game list
+- **THEN** the list places it by its creation time immediately and keeps the same ordering after refresh
 
 ### Requirement: Migrate existing competitions and games
 
