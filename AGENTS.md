@@ -12,6 +12,10 @@ Before pushing, translate the author’s notes in the changes being pushed into 
 - `deploy/worker.js` starts the private NestJS container behind Cloudflare Access. The [Dockerfile](Dockerfile) builds the API and web dashboard into one image. `wrangler.jsonc` defines the deployment and storage bindings.
 - For product requirements, look in `openspec/specs` and check for relevant active changes in `openspec/changes`. For database transport changes, read [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Public showcase
+
+Whenever you change the web, Android phone, or Wear OS UI, review the [public showcase](apps/web/about.html) for affected copy and screenshots. Update any outdated copy and recapture any affected [screenshots](apps/web/src/pages/about/assets) from the changed app with fictional players. If you edit the showcase, check `/about` at desktop and phone widths.
+
 ## Web and API
 
 Use the Node version in `.nvmrc` and npm version in `package.json`.
