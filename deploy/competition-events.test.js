@@ -70,6 +70,7 @@ test("the local Worker streams manual and voice writes through a Durable Object"
     "competition-events.js",
     "d1-gateway.js",
     "avatar-gateway.js",
+    "push-gateway.js",
     "speech-gateway.js",
   ];
   const modules = Object.fromEntries(

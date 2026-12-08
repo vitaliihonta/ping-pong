@@ -9,7 +9,6 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.lifecycleScope
@@ -27,6 +26,8 @@ import dev.vhonta.pingpong.wear.ui.WatchScoreboard
 import dev.vhonta.pingpong.wear.ui.WatchScoreboardState
 import dev.vhonta.pingpong.wear.ui.WatchVoiceState
 import dev.vhonta.pingpong.wear.ui.theme.UchihaTheme
+
+private const val REQUEST_POST_NOTIFICATIONS = 1
 
 class MainActivity : ComponentActivity() {
     private val cues by lazy { WatchCueOutput(applicationContext) }
@@ -55,8 +56,6 @@ class MainActivity : ComponentActivity() {
         override fun onExitAmbient() = scoreboard.updateAmbient(false)
         override fun onUpdateAmbient() = Unit
     })
-    // The Ongoing Activity's notification needs this on Wear OS 4 and later. Without it, the game still stays on screen.
-    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     private var askedForNotifications = false
     private var visible = false
 
@@ -111,10 +110,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestNotifications() {
-        if (askedForNotifications || !visible || Build.VERSION.SDK_INT < 33) return
+        if (askedForNotifications || !visible || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         askedForNotifications = true
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_POST_NOTIFICATIONS)
         }
     }
 }
