@@ -4,6 +4,9 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <queries>
         <intent>
@@ -11,13 +14,16 @@
         </intent>
     </queries>
 
-    <application android:icon="@mipmap/ping_pong_launcher" android:roundIcon="@mipmap/ping_pong_launcher" android:label="Ping Pong" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+    <application android:icon="@mipmap/ping_pong_launcher" android:roundIcon="@mipmap/ping_pong_launcher" android:label="Ping Pong" android:theme="@style/Theme.PingPong">
         <meta-data android:name="com.google.android.wearable.standalone" android:value="false" />
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".LiveGameService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="live table-tennis scoring session" />
+        </service>
     </application>
 </manifest>

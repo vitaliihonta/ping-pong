@@ -16,6 +16,7 @@ import {
   assertGameHistory,
   checkGameHistoryApi,
 } from "./game-history.test-support.js";
+import { pushHostname } from "./push-gateway.js";
 import { fetchSpeech, speechHostname } from "./speech-gateway.js";
 
 function executeLocally(database, query) {
@@ -559,6 +560,13 @@ test("NestJS player and competition API persists and authorizes requests through
   await app.listen(0, "127.0.0.1");
 
   const fetchHttp = fetch;
+  const pushes = [];
+  const previousVapidKey = process.env.VAPID_PUBLIC_KEY;
+  process.env.VAPID_PUBLIC_KEY = "test-public-key";
+  t.after(() => {
+    if (previousVapidKey === undefined) delete process.env.VAPID_PUBLIC_KEY;
+    else process.env.VAPID_PUBLIC_KEY = previousVapidKey;
+  });
   let failAvatarUpload = false;
   let transcription = "Point for Sam, please";
   let interpretation = { command: "none", playerId: null };
@@ -578,6 +586,18 @@ test("NestJS player and competition API persists and authorizes requests through
           };
         },
       });
+    }
+    if (url === `http://${pushHostname}/send`) {
+      const message = JSON.parse(options.body);
+      pushes.push(message);
+      return Promise.resolve(
+        Response.json({
+          results: message.subscriptions.map(({ endpoint }) => ({
+            endpoint,
+            status: endpoint.endsWith("/expired") ? 410 : 201,
+          })),
+        }),
+      );
     }
     if (url.startsWith(`http://${avatarHostname}/`)) {
       if (failAvatarUpload && options.method === "PUT") {
@@ -604,7 +624,7 @@ test("NestJS player and competition API persists and authorizes requests through
     return fetchD1(new Request(url, options), database);
   });
 
-  async function request(path, { email, data, status, code } = {}) {
+  async function request(path, { email, data, status, code, method } = {}) {
     const headers = {};
     if (email) headers["X-Ping-Pong-Verified-Email"] = email;
     if (data !== undefined) headers["Content-Type"] = "application/json";
@@ -612,9 +632,9 @@ test("NestJS player and competition API persists and authorizes requests through
       headers,
       ...(data === undefined
         ? {}
-        : { method: "POST", body: JSON.stringify(data) }),
+        : { method: method ?? "POST", body: JSON.stringify(data) }),
     });
-    const body = await response.json();
+    const body = response.status === 204 ? null : await response.json();
     const expectedStatuses = Array.isArray(status) ? status : [status ?? 200];
     assert.ok(
       expectedStatuses.includes(response.status),
@@ -795,6 +815,14 @@ test("NestJS player and competition API persists and authorizes requests through
   });
   await checkInvitationLimit(request, { alex, sam, alexId, samId });
   await checkFriendshipApi(request, { alex, sam, pat, alexId, samId, patId });
+  await checkScoringTakeoverAndAlerts(request, pushes, {
+    alex,
+    sam,
+    pat,
+    alexId,
+    samId,
+    patId,
+  });
   const sharp = (await import("sharp")).default;
   const image = await sharp({
     create: { width: 2, height: 2, channels: 3, background: "red" },
@@ -1291,6 +1319,174 @@ async function checkFriendshipApi(
   assert.deepEqual(await list(pat), { relationships: [crossed[1]] });
 }
 
+async function checkScoringTakeoverAndAlerts(
+  request,
+  pushes,
+  { alex, sam, pat, alexId, samId, patId },
+) {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const subscription = (name) => ({
+    endpoint: `https://web.push.apple.com/${name}`,
+    keys: { p256dh: `${name}-p256dh`, auth: `${name}-auth` },
+  });
+  const subscribe = (email, body, options) =>
+    request("push/subscriptions", {
+      email,
+      data: body,
+      status: 204,
+      ...options,
+    });
+
+  await request("push/public-key", { status: 401 });
+  assert.deepEqual(await request("push/public-key", { email: sam }), {
+    publicKey: "test-public-key",
+  });
+  await subscribe(undefined, subscription("anonymous"), { status: 401 });
+  await subscribe(sam, { endpoint: "not a url", keys: {} }, { status: 400 });
+  await subscribe(sam, subscription("sam-phone"));
+  await subscribe(sam, subscription("sam-phone"));
+  await subscribe(sam, subscription("expired"));
+  await subscribe(alex, subscription("alex-phone"));
+
+  const competition = await request("competitions", {
+    email: pat,
+    data: { name: "Takeover", playerIds: [patId, samId, alexId] },
+    status: 201,
+  });
+  const path = `competitions/${competition.id}`;
+  const game = await request(`${path}/games`, {
+    email: sam,
+    data: { firstPlayerId: patId, secondPlayerId: samId, target: 11 },
+    status: 201,
+  });
+  const gamePath = `${path}/games/${game.id}`;
+  const point = (email, playerId, actionId = randomUUID(), options = {}) =>
+    request(`${gamePath}/points`, {
+      email,
+      data: { playerId, actionId },
+      ...options,
+    });
+  const takeOver = (email, options) =>
+    request(`${gamePath}/scorer`, { email, data: {}, ...options });
+  const committedBeforeTakeover = randomUUID();
+  await point(sam, patId, committedBeforeTakeover);
+  assert.equal(pushes.length, 0);
+
+  await takeOver(alex, { status: 403, code: "NOT_GAME_PARTICIPANT" });
+  const revision = (await request(path, { email: pat })).revision;
+  const taken = await takeOver(pat);
+  assert.equal(taken.creatorId, patId);
+  assert.deepEqual(
+    taken.players.map(({ score }) => score),
+    [1, 0],
+  );
+  assert.equal((await request(path, { email: pat })).revision, revision + 1);
+  assert.deepEqual(await takeOver(pat), taken);
+  assert.equal((await request(path, { email: pat })).revision, revision + 1);
+  await settle();
+  assert.equal(pushes.length, 1);
+  assert.deepEqual(
+    pushes[0].subscriptions.map(({ endpoint }) => endpoint).sort(),
+    [subscription("expired").endpoint, subscription("sam-phone").endpoint],
+  );
+  assert.deepEqual(pushes[0].payload, {
+    kind: "takeover",
+    competitionId: competition.id,
+    gameId: game.id,
+    scorerName: "Pat",
+  });
+  assert.equal(pushes[0].urgency, "high");
+
+  const scoreboard = await request(`${gamePath}/scoreboard`, { email: sam });
+  assert.equal(scoreboard.organizerId, patId);
+  assert.equal(scoreboard.canScore, false);
+  assert.equal(scoreboard.canTakeOver, true);
+  assert.equal(scoreboard.undo, undefined);
+  assert.deepEqual(scoreboard.recentActionIds, [committedBeforeTakeover]);
+
+  // The former scorer's retry of a committed point still counts as saved.
+  const retried = await point(sam, patId, committedBeforeTakeover);
+  assert.deepEqual(
+    retried.players.map(({ score }) => score),
+    [1, 0],
+  );
+  await point(sam, samId, randomUUID(), {
+    status: 403,
+    code: "NOT_GAME_ORGANIZER",
+  });
+  await point(pat, patId, committedBeforeTakeover, {
+    status: 409,
+    code: "POINT_ACTION_CONFLICT",
+  });
+
+  // 1-1 is a boundary, so Sam gets one alert and the expired endpoint is dropped.
+  const boundary = randomUUID();
+  const atBoundary = await point(pat, samId, boundary);
+  assert.equal(atBoundary.switchHands, true);
+  await point(pat, samId, boundary);
+  await settle();
+  assert.equal(pushes.length, 2);
+  assert.deepEqual(pushes[1].payload, {
+    kind: "switch_hands",
+    competitionId: competition.id,
+    gameId: game.id,
+  });
+  await point(pat, samId);
+  await settle();
+  assert.equal(pushes.length, 2);
+
+  // Undoing and redoing the boundary point reaches 1-1 again.
+  const undo = (kind, targetId, expectedSequence) =>
+    request(`${gamePath}/${kind}`, {
+      email: pat,
+      data: { actionId: randomUUID(), expectedSequence, targetId },
+    });
+  let corrected = await request(path, { email: pat }).then(({ games }) =>
+    games.find(({ id }) => id === game.id),
+  );
+  corrected = await undo(
+    "undo",
+    corrected.history.undo.targetId,
+    corrected.historyVersion,
+  );
+  corrected = await undo(
+    "undo",
+    corrected.history.undo.targetId,
+    corrected.historyVersion,
+  );
+  assert.deepEqual(
+    corrected.players.map(({ score }) => score),
+    [1, 0],
+  );
+  await undo("redo", corrected.history.redo.targetId, corrected.historyVersion);
+  await settle();
+  assert.equal(pushes.length, 3);
+  assert.deepEqual(
+    pushes[2].subscriptions.map(({ endpoint }) => endpoint),
+    [subscription("sam-phone").endpoint],
+  );
+
+  // Signing out removes the subscription for that device.
+  await request("push/subscriptions", {
+    email: sam,
+    data: { endpoint: subscription("sam-phone").endpoint },
+    method: "DELETE",
+    status: 204,
+  });
+  await request("push/subscriptions", {
+    email: alex,
+    data: { endpoint: subscription("alex-phone").endpoint },
+    method: "DELETE",
+    status: 204,
+  });
+  for (let count = 0; count < 4; count++) await point(pat, samId);
+  await settle();
+  assert.equal(pushes.length, 3);
+
+  await request(`${path}/end`, { email: pat, data: {} });
+  await takeOver(sam, { status: 409, code: "COMPETITION_ENDED" });
+}
+
 async function checkInvitationLimit(request, { alex, sam, alexId, samId }) {
   const competition = await request("competitions", {
     email: alex,
@@ -1664,6 +1860,11 @@ async function checkCompetitionApi(
   const savedView = await wearScoreboard(historyGame, { actionId: firstPoint });
   assert.equal(savedView.confirmedActionId, firstPoint);
   assert.equal(savedView.switchHands, true);
+  assert.equal(savedView.target, 11);
+  assert.equal(savedView.organizerId, patId);
+  assert.equal(savedView.canTakeOver, false);
+  assert.deepEqual(savedView.recentActionIds, [secondPoint, firstPoint]);
+  assert.equal(corrected.switchHands, true);
   assert.deepEqual(
     savedView.players.map(({ id, score }) => ({ id, score })),
     corrected.players,
@@ -1674,6 +1875,8 @@ async function checkCompetitionApi(
     actionId: firstPoint,
   });
   assert.equal(opponentView.canScore, false);
+  assert.equal(opponentView.canTakeOver, true);
+  assert.equal(opponentView.organizerName, savedView.organizerName);
   assert.equal(opponentView.undo, undefined);
   assert.equal(opponentView.confirmedActionId, undefined);
   assert.equal(

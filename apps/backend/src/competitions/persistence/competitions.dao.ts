@@ -199,7 +199,17 @@ const orderedWrites = {
         SELECT 1 FROM competition_games WHERE competition_id = ${competitionId} AND rematch_of_id = game.id
       )
     RETURNING dismissal_revision`,
-  advanceDismissalRevision: (competitionId: string) => sql`
+  // Not a game-history command, so undo targets and game_commands kinds stay
+  // as they are. Corrections, finish and rematch follow the new scorer.
+  takeOverScoring: (competitionId: string, gameId: string, playerId: string) =>
+    sql<{ id: string }>`
+    UPDATE competition_games SET creator_id = ${playerId}
+    WHERE id = ${gameId} AND competition_id = ${competitionId}
+      AND status = 'in_progress' AND creator_id <> ${playerId}
+      AND ${playerId} IN (first_player_id, second_player_id)
+      AND EXISTS (SELECT 1 FROM competitions WHERE id = ${competitionId} AND ended_at IS NULL)
+    RETURNING id`,
+  advanceRevision: (competitionId: string) => sql`
     UPDATE competitions SET revision = revision + 1
     WHERE id = ${competitionId} AND changes() = 1`,
   inviteGamePlayers: (gameId: string) => sql`
@@ -294,7 +304,7 @@ export class CompetitionsDao {
     actorId: string,
     actionId: string | null,
   ) {
-    const [[competition], [game], players, commands, [flags]] =
+    const [[competition], [game], players, commands, [flags], recentActions] =
       await this.database.batch([
         competitionQueries.find(competitionId).compile(queries),
         competitionQueries
@@ -307,8 +317,9 @@ export class CompetitionsDao {
         competitionQueries
           .scoreboardFlags(competitionId, gameId, actorId, actionId)
           .compile(queries),
+        historyQueries.recentPoints(gameId).compile(queries),
       ]);
-    return { competition, game, players, commands, flags };
+    return { competition, game, players, commands, flags, recentActions };
   }
 
   async gameHistory(competitionId: string, gameId: string) {
@@ -434,7 +445,33 @@ export class CompetitionsDao {
     return {
       action,
       updated,
+      applied: applied !== undefined,
       revision: applied ? version?.revision : undefined,
+    };
+  }
+
+  async takeOverScoring(
+    competitionId: string,
+    gameId: string,
+    playerId: string,
+  ) {
+    const [[applied], , [competition], [game], players] =
+      await this.database.batch([
+        orderedWrites
+          .takeOverScoring(competitionId, gameId, playerId)
+          .compile(queries),
+        orderedWrites.advanceRevision(competitionId).compile(queries),
+        competitionQueries.find(competitionId).compile(queries),
+        competitionQueries
+          .gameWithHistory(competitionId, gameId)
+          .compile(queries),
+        competitionQueries.voicePlayers(competitionId, gameId).compile(queries),
+      ]);
+    return {
+      competition,
+      game,
+      players,
+      revision: applied ? competition?.revision : undefined,
     };
   }
 
@@ -448,7 +485,7 @@ export class CompetitionsDao {
       orderedWrites
         .dismissGame(competitionId, gameId, organizerId, expectedHistoryVersion)
         .compile(queries),
-      orderedWrites.advanceDismissalRevision(competitionId).compile(queries),
+      orderedWrites.advanceRevision(competitionId).compile(queries),
       competitionQueries.find(competitionId).compile(queries),
       competitionQueries
         .gameWithHistory(competitionId, gameId)

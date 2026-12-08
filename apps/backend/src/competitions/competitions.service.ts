@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { apiError } from "../api-errors.ts";
 import { publicPlayer } from "../players/player.view.ts";
+import { PushService } from "../push/push.service.ts";
 import {
   applyCorrection,
   correctionTargets,
   correctionView,
   rallyHistory,
 } from "./game-corrections.ts";
+import { switchHands } from "./game-rules.ts";
 import {
   type CompetitionGameHistoryRow,
   type CompetitionGameRow,
@@ -58,6 +60,9 @@ function gameView(game: CompetitionGameHistoryRow) {
     endedAt: game.ended_at,
     target: game.target,
     status: game.status,
+    switchHands:
+      game.status === "in_progress" &&
+      switchHands(game.first_score, game.second_score, game.target),
     tied,
     winnerId: game.winner_id,
     players: [
@@ -143,7 +148,10 @@ function staleCorrection() {
 
 @Injectable()
 export class CompetitionsService {
-  constructor(@Inject(CompetitionsDao) private readonly dao: CompetitionsDao) {}
+  constructor(
+    @Inject(CompetitionsDao) private readonly dao: CompetitionsDao,
+    @Inject(PushService) private readonly push: PushService,
+  ) {}
 
   async detail(id: string, viewerId: string | null = null) {
     const { competition, roster, games, commands } = await this.dao.detail(
@@ -220,21 +228,28 @@ export class CompetitionsService {
     const history = organizer
       ? correctionView(game, detail.commands)
       : undefined;
-    const total = game.first_score + game.second_score;
     const winner = players.find((player) => player.id === game.winner_id);
     const result = {
       in_progress: null,
       abandoned: "Game abandoned",
       finished: winner ? `${winner.name} wins` : "Game finished",
     }[game.status];
+    const inProgress = competitionOpen && game.status === "in_progress";
     return {
       game: { accountId: actorId, competitionId, gameId },
       revision: competition.revision,
       competitionOpen,
+      target: game.target,
       players,
       result,
       organizer,
-      canScore: organizer && competitionOpen && game.status === "in_progress",
+      organizerId: game.creator_id,
+      organizerName:
+        detail.players.find((player) => player.id === game.creator_id)
+          ?.display_name ?? "",
+      canScore: organizer && inProgress,
+      canTakeOver: !organizer && inProgress,
+      recentActionIds: detail.recentActions.map(({ command_id }) => command_id),
       historyVersion: game.history_version,
       undo: history?.undo,
       redo: history?.redo,
@@ -245,10 +260,7 @@ export class CompetitionsService {
         game.winner_id !== null &&
         saved.dismissalRevision === undefined &&
         detail.flags?.rematched === 0,
-      switchHands:
-        game.status === "in_progress" &&
-        total > 0 &&
-        total % (game.target === 11 ? 2 : 5) === 0,
+      switchHands: saved.switchHands,
       ...(organizer &&
         detail.flags?.confirmed && {
           confirmedActionId: actionId?.toLowerCase(),
@@ -458,7 +470,14 @@ export class CompetitionsService {
     );
     requireCompetition(competition);
     const game = requireGame(found);
-    requireGameOrganizer(game, callerId);
+    const organizer = game.creator_id === callerId;
+    if (
+      !organizer &&
+      callerId !== game.first_player_id &&
+      callerId !== game.second_player_id
+    ) {
+      requireGameOrganizer(game, callerId);
+    }
     const playerId = input.playerId.toLowerCase();
     const actionId = input.actionId.toLowerCase();
     if (
@@ -472,13 +491,18 @@ export class CompetitionsService {
       );
     }
 
-    const { action, updated, revision } = await this.dao.recordPoint({
+    // A former scorer may resend a point whose first delivery committed
+    // before another player took over. The saved action still counts.
+    const { action, updated, applied, revision } = await this.dao.recordPoint({
       competitionId: id,
       gameId,
       actorId: callerId,
       playerId,
       actionId,
     });
+    if (action?.actor_id !== callerId) {
+      requireGameOrganizer(updated ?? game, callerId);
+    }
     if (!action || !updated) {
       throw apiError(
         409,
@@ -488,6 +512,7 @@ export class CompetitionsService {
     }
     if (
       action.kind !== "award_point" ||
+      action.actor_id !== callerId ||
       action.request_json !== JSON.stringify({ playerId })
     ) {
       throw apiError(
@@ -496,7 +521,60 @@ export class CompetitionsService {
         "This point action was already used for a different player.",
       );
     }
-    return { body: gameView(updated), revision };
+    const saved = gameView(updated);
+    if (applied && saved.switchHands) {
+      this.push.notify(
+        callerId === updated.first_player_id
+          ? updated.second_player_id
+          : updated.first_player_id,
+        { kind: "switch_hands", competitionId: id, gameId },
+      );
+    }
+    return { body: saved, revision };
+  }
+
+  async takeOverScoring(callerId: string, id: string, gameId: string) {
+    const { competition, game, players, revision } =
+      await this.dao.takeOverScoring(id, gameId, callerId);
+    const savedCompetition = requireCompetition(competition);
+    const saved = requireGame(game);
+    if (
+      callerId !== saved.first_player_id &&
+      callerId !== saved.second_player_id
+    ) {
+      throw apiError(
+        403,
+        "NOT_GAME_PARTICIPANT",
+        "Only the players can score this game.",
+      );
+    }
+    if (savedCompetition.ended_at !== null) {
+      throw apiError(409, "COMPETITION_ENDED", "The competition has ended.");
+    }
+    if (
+      saved.creator_id !== callerId ||
+      (revision === undefined && saved.status !== "in_progress")
+    ) {
+      throw apiError(
+        409,
+        "GAME_NOT_IN_PROGRESS",
+        "This game is no longer in progress.",
+      );
+    }
+    if (revision !== undefined) {
+      const former =
+        callerId === saved.first_player_id
+          ? saved.second_player_id
+          : saved.first_player_id;
+      this.push.notify(former, {
+        kind: "takeover",
+        competitionId: id,
+        gameId,
+        scorerName:
+          players.find((player) => player.id === callerId)?.display_name ?? "",
+      });
+    }
+    return { body: gameView(saved), revision };
   }
 
   async correct(
@@ -558,11 +636,19 @@ export class CompetitionsService {
       throw staleCorrection();
     }
     requireMatchingCorrection(result.action, kind, request);
+    const view = gameView(updated);
+    // A redo restores a point, so it can reach a boundary again. An undo only
+    // returns to a score the players have already acted on.
+    if (kind === "redo" && result.revision !== undefined && view.switchHands) {
+      this.push.notify(
+        actorId === updated.first_player_id
+          ? updated.second_player_id
+          : updated.first_player_id,
+        { kind: "switch_hands", competitionId, gameId },
+      );
+    }
     return {
-      body: {
-        ...gameView(updated),
-        history: correctionView(updated, result.commands),
-      },
+      body: { ...view, history: correctionView(updated, result.commands) },
       revision: result.revision,
     };
   }

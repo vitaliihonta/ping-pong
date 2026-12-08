@@ -27,6 +27,7 @@ android {
     }
 
     sourceSets["main"].java.srcDir("../shared/src/main/kotlin")
+    sourceSets["test"].java.srcDir("../shared/src/test/kotlin")
 
     buildFeatures {
         compose = true
@@ -62,6 +63,14 @@ android {
     }
 }
 
+// JVM tests read the switch-hands table shared with the backend and web tests.
+tasks.withType<Test>().configureEach {
+    systemProperty(
+        "pingPong.switchHandsFixture",
+        rootProject.file("../../deploy/fixtures/switch-hands.json").absolutePath,
+    )
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
@@ -73,4 +82,11 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.wear.compose.material3)
     implementation(libs.google.play.services.wearable)
+    implementation(libs.androidx.core)
+    implementation(libs.androidx.wear)
+    implementation(libs.androidx.wear.ongoing)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.org.json)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

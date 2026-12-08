@@ -1,6 +1,7 @@
 package dev.vhonta.pingpong.mobile.data.competitions
 
 import dev.vhonta.pingpong.mobile.data.players.Player
+import dev.vhonta.pingpong.scoreboard.GameRules
 
 internal data class CompetitionSummary(
     val id: String,
@@ -40,14 +41,12 @@ internal data class CompetitionGame(
     val historyVersion: Long?,
     val history: GameHistory?,
     val dismissalRevision: Long? = null,
+    val savedSwitchHands: Boolean? = null,
 ) {
+    // Older backends omit the saved flag. Fall back to the shared rule for the saved score.
     val switchHands: Boolean
-        get() {
-            if (status != CompetitionGameStatus.InProgress) return false
-            val totalPoints = scores.sumOf { it.points }
-            val interval = if (target == 11) 2 else 5
-            return totalPoints > 0 && totalPoints % interval == 0L
-        }
+        get() = status == CompetitionGameStatus.InProgress && (savedSwitchHands ?: (scores.size == 2 &&
+            GameRules.switchHands(scores[0].points, scores[1].points, target)))
 }
 
 internal fun Competition.canFinish(game: CompetitionGame, viewerId: String?) =

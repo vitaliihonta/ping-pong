@@ -14,6 +14,8 @@ export type CompetitionGame = {
   history?: GameHistory;
   players: { id: string; score: number }[];
   tied: boolean;
+  /** Saved score is at a switch-hands boundary; computed by the backend. */
+  switchHands: boolean;
 } & (
   | { status: "in_progress" | "abandoned"; winnerId: null }
   | { status: "finished"; winnerId: string }

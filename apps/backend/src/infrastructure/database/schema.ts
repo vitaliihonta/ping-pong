@@ -23,8 +23,19 @@ export interface FriendshipRow {
   accepted_at: string | null;
 }
 
+export interface PushSubscriptionRow {
+  id: string;
+  player_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
+  last_success_at: string | null;
+}
+
 export const queries = new Kysely<{
   players: PlayerRow;
+  push_subscriptions: PushSubscriptionRow;
   player_friendships: FriendshipRow;
   avatar_cleanup: { object_key: string; eligible_at: string };
 }>({

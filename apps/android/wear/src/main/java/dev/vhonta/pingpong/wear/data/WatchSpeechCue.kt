@@ -10,7 +10,8 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
-internal class WatchSpeechCue(context: Context, private val vibrateSwitchHands: () -> Unit) {
+// Speech is an extra cue. The caller plays the switch-hands vibration before it, every time.
+internal class WatchSpeechCue(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val audio = context.getSystemService(AudioManager::class.java)
     private var engine: TextToSpeech? = runCatching {
@@ -19,7 +20,6 @@ internal class WatchSpeechCue(context: Context, private val vibrateSwitchHands: 
     private var ready = false
     private var sequence = 0L
     private var activeUtterance: String? = null
-    private var announcingSwitchHands = false
     @Volatile private var captureHeldUntil = 0L
 
     val suppressCapture get() = SystemClock.elapsedRealtime() < captureHeldUntil
@@ -33,45 +33,41 @@ internal class WatchSpeechCue(context: Context, private val vibrateSwitchHands: 
             .firstOrNull() ?: return
         if (speech.setVoice(voice) != TextToSpeech.SUCCESS) return
         speech.setAudioAttributes(AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
+            // A muted media volume must not hide the cue.
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build())
         ready = speech.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String) = Unit
             override fun onDone(utteranceId: String) { main.post { complete(utteranceId) } }
             @Suppress("OVERRIDE_DEPRECATION")
-            override fun onError(utteranceId: String) { main.post { complete(utteranceId, failed = true) } }
+            override fun onError(utteranceId: String) { main.post { complete(utteranceId) } }
         }) == TextToSpeech.SUCCESS
     }
 
-    fun switchHands() = play("Switch hands", switchHands = true)
+    fun switchHands() = play("Switch hands")
 
     fun tryAgain() {
-        if (activeUtterance == null) play("Try again", switchHands = false)
+        if (activeUtterance == null) play("Try again")
     }
 
-    private fun play(message: String, switchHands: Boolean) {
+    private fun play(message: String) {
         val speech = engine
-        if (speech == null || !ready || audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).isNullOrEmpty()) {
-            if (switchHands) vibrateSwitchHands()
-            return
-        }
+        if (speech == null || !ready || audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).isNullOrEmpty()) return
         val id = "watch-cue-${++sequence}"
         activeUtterance = id
-        announcingSwitchHands = switchHands
         captureHeldUntil = Long.MAX_VALUE
         if (speech.speak(message, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
-            complete(id, failed = true)
+            complete(id)
             return
         }
         main.postDelayed({ if (activeUtterance == id) stop() }, 3_000)
     }
 
-    private fun complete(id: String, failed: Boolean = false) {
+    private fun complete(id: String) {
         if (activeUtterance != id) return
         activeUtterance = null
         captureHeldUntil = SystemClock.elapsedRealtime() + 250
-        if (failed && announcingSwitchHands) vibrateSwitchHands()
     }
 
     fun stop() {

@@ -99,6 +99,17 @@ internal fun CompetitionScoreboard(
         mutableStateOf(game.status == CompetitionGameStatus.InProgress)
     }
     var celebrated by rememberSaveable(game.id) { mutableStateOf(false) }
+    var previousScorerId by rememberSaveable(game.id) { mutableStateOf(game.creatorId) }
+    var scorerNotice by rememberSaveable(game.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(game.id, game.creatorId) {
+        // Another participant took over scoring from this viewer.
+        if (previousScorerId == profile.id && game.creatorId != profile.id) {
+            scorerNotice = "${summary.scoringPlayer(game.creatorId).displayName} is now scoring"
+        } else if (game.creatorId == profile.id) {
+            scorerNotice = null
+        }
+        previousScorerId = game.creatorId
+    }
     LaunchedEffect(game.id, game.status) {
         if (game.status == CompetitionGameStatus.InProgress) sawLive = true
     }
@@ -153,6 +164,9 @@ internal fun CompetitionScoreboard(
             Text("Switch hands", Modifier.padding(12.dp), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         }
     }
+    scorerNotice?.let { notice ->
+        Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontWeight = FontWeight.Bold)
+    }
     if (game.tied) Text("Tied")
     if (state.savingPoint) Text("Saving point…")
     if (state.savingCorrection) Text("Saving correction…")
@@ -172,6 +186,10 @@ internal fun CompetitionScoreboard(
         }
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (state.canTakeOver(game)) {
+            Text("${summary.scoringPlayer(game.creatorId).displayName} is scoring this game.")
+            Button(onClick = { state.takeOverScoring(game) }, enabled = !state.busy) { Text("Score from this phone") }
+        }
         if (pendingCorrection != null && !state.savingCorrection) {
             Button(onClick = state::retryCompetitionCorrection, enabled = !state.busy) {
                 Text("Retry correction: ${pendingCorrection.target.label}")

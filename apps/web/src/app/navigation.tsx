@@ -1,6 +1,7 @@
 import { Popover } from "radix-ui";
 import { useState } from "react";
 import { NavLink } from "react-router";
+import { SwitchHandsAlerts } from "./switch-hands-alerts";
 
 function NavigationLinks({ onNavigate }: { onNavigate?: () => void }) {
   return (
@@ -38,9 +39,12 @@ export function MobileNavigation() {
             aria-label="Navigation"
             align="end"
             sideOffset={8}
-            className="z-20 w-48 rounded-xl border bg-card p-2 text-card-foreground shadow-md lg:hidden"
+            className="z-20 w-56 rounded-xl border bg-card p-2 text-card-foreground shadow-md lg:hidden"
           >
             <NavigationLinks onNavigate={() => setOpen(false)} />
+            <div className="mt-2 border-t pt-2">
+              <SwitchHandsAlerts />
+            </div>
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
@@ -52,6 +56,9 @@ export function DesktopNavigation() {
   return (
     <aside className="panel sticky top-6 hidden self-start lg:block">
       <NavigationLinks />
+      <div className="mt-2 border-t pt-2">
+        <SwitchHandsAlerts />
+      </div>
     </aside>
   );
 }

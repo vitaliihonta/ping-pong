@@ -25,6 +25,9 @@ internal class CompetitionRepository {
     suspend fun correctGame(token: String, id: String, gameId: String, action: CorrectionAction) =
         withContext(Dispatchers.IO) { CompetitionApiClient(token).correctGame(id, gameId, action) }
 
+    suspend fun takeOverScoring(token: String, id: String, gameId: String) =
+        withContext(Dispatchers.IO) { CompetitionApiClient(token).takeOverScoring(id, gameId) }
+
     suspend fun rematch(token: String, id: String, gameId: String) =
         withContext(Dispatchers.IO) { CompetitionApiClient(token).rematch(id, gameId) }
 

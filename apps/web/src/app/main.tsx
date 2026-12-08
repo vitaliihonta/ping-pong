@@ -9,6 +9,11 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
 import { currentPlayerQuery } from "@/entities/player";
 import {
+  disableSwitchHandsAlerts,
+  forgetPushSubscription,
+  registerServiceWorker,
+} from "@/entities/push-subscription";
+import {
   CompetitionDetail,
   CompetitionScoreboard,
   CompetitionsPage,
@@ -73,6 +78,7 @@ function ProductApp() {
     if (!appSessionsEnabled()) return;
     if (webSignOutPending()) {
       setSigningOut(true);
+      void forgetPushSubscription().catch(() => undefined);
       void signOutWeb()
         .catch(() =>
           setSignOutError(
@@ -96,7 +102,10 @@ function ProductApp() {
   function signOut() {
     setSignedOut(true);
     setSigningOut(true);
-    const revoke = signOutWeb();
+    // Stop alerts while the session can still call the API.
+    const revoke = disableSwitchHandsAlerts()
+      .catch(() => undefined)
+      .then(signOutWeb);
     client.removeQueries({
       predicate: (query) => query.queryKey[0] !== "session-config",
     });
@@ -212,6 +221,12 @@ function ProductApp() {
       </div>
     </div>
   );
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void registerServiceWorker().catch(() => undefined);
+  });
 }
 
 const root = document.getElementById("root");

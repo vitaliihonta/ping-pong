@@ -321,9 +321,10 @@ internal class WatchVoiceState(
                     when {
                         saved.optString("status") == "saved" && saved.optString("actionId") == utterance -> {
                             clearPendingSave(current.game)
-                            scoreboard.refreshVoiceScore(saved.savedWatchSnapshot())
+                            // A saved point takes the same path as a gesture, with its point haptic and switch-hands check.
+                            val point = scoreboard.refreshVoiceScore(saved.savedWatchSnapshot())
                             recordVoice(VoiceStage.WatchSave, VoiceOutcome.Saved, started, current.id, utterance)
-                            onSaved()
+                            if (!point) onSaved()
                             "${reply.optString("label")} · Saved"
                         }
                         saved.optString("status") == "rejected" -> {
