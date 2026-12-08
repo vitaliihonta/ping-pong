@@ -22,10 +22,15 @@ Wear OS SHALL make the whole first page of a live game one scoring surface for t
 - **WHEN** the scorer swipes left to right on the first page of a live game
 - **THEN** no point is recorded, no confirmation plays, and the watch stays on the game
 
-#### Scenario: Undo stays deliberate
+#### Scenario: Award and correct
 
-- **WHEN** the scorer swipes up and taps Undo
+- **WHEN** the scorer records a point, the point is saved, and the scorer swipes up and taps Undo
 - **THEN** the latest saved point is removed once on watch, phone and web, and no gesture on the first page can undo or finish a game
+
+#### Scenario: Phone unreachable or result uncertain
+
+- **WHEN** the paired phone disconnects while a point is unconfirmed
+- **THEN** the watch shows how many points are waiting, keeps accepting scoring gestures while the queue has room and the game is live, and reconciles the queued points in order when the phone reconnects
 
 #### Scenario: Return from the management page
 
@@ -68,16 +73,16 @@ Wear OS SHALL open the selected game from an authorized snapshot for that game. 
 
 ### Requirement: Announce switch hands on the watch
 
-While either participant views a live game on a Wear OS watch, the watch SHALL vibrate with the switch-hands pattern and pulse the scoreboard edge for about three seconds each time the combined score reaches a switch-hands boundary under the shared rule. The scorer's watch SHALL cue when the point is recorded on the watch. Other watches SHALL cue when they receive the saved score. The vibration SHALL play every time and SHALL be distinct from point haptics. The watch SHALL also speak “Switch hands” when local speech is available and audio is allowed, and SHALL never submit its own cue as a voice command. Each boundary SHALL cue once per open view.
+At each switch-hands boundary in a live game, Wear OS SHALL play a vibration distinct from point haptics and pulse the scoreboard edge for about three seconds. The scorer's watch SHALL cue on recording the point, and other watches SHALL cue on receiving the saved score. Each boundary SHALL cue once per open view. The watch SHALL also speak “Switch hands” when local speech is available and audio is allowed. It SHALL never submit its own cue as a voice command.
 
 #### Scenario: The scorer records a boundary point
 
 - **WHEN** the scorer records the point that makes a game to 11 reach 1–1 while the phone is still saving earlier points
 - **THEN** the watch plays the point haptic, then the switch-hands vibration, without waiting for the save
 
-#### Scenario: A watch follows another scorer
+#### Scenario: Either participant crosses a boundary
 
-- **WHEN** a game to 21 reaches 3–2 in the saved state while a read-only watch follows the game
+- **WHEN** a game to 11 reaches 1–1 or a game to 21 reaches 3–2 in the saved state while a read-only watch follows the game
 - **THEN** that watch plays the switch-hands vibration and pulses the edge without obscuring the score
 
 #### Scenario: The same boundary is seen again
@@ -95,7 +100,7 @@ While either participant views a live game on a Wear OS watch, the watch SHALL v
 - **WHEN** the watch first opens a game, catches up after losing its connection, or reads a finished game
 - **THEN** it shows the saved score without an old cue and clears any active reminder when the game ends
 
-#### Scenario: Speech is unavailable or muted
+#### Scenario: Local speech is unavailable
 
 - **WHEN** the boundary is reached and the watch has no usable speech or its media volume is muted
 - **THEN** the watch still plays the full switch-hands vibration and visual cue

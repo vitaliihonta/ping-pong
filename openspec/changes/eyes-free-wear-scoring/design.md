@@ -37,11 +37,11 @@ The watch only reads the saved snapshot's flag. The game rule is win at the targ
 
 In `wear/.../ui/`, replace the two `PlayerHalf` click targets with one `pointerInput` scoring surface over the whole first page, and keep the current two-column score layout. A small pure classifier, `ScoringGesture.classify(trace)`, decides the outcome from the pointer trace so it can be unit tested without Compose.
 
-| Outcome | Conditions |
-|---|---|
-| **Tap**: wearer +1 | One pointer. Down to up within 350 ms. Total travel at most the platform touch slop (`ViewConfiguration.scaledTouchSlop`, 8 dp by default on Wear). Touch size below the palm limit. |
-| **Swipe**: opponent +1 | One pointer. Right to left. Horizontal travel at least 28% of the screen width, which is about 55 dp on a 44 mm Galaxy Watch. Angle within 30° of horizontal, so `|dx| ≥ 1.7·|dy|`. Duration at most 600 ms. Release velocity at least 250 dp/s, or travel at least 45% of the width. |
-| **Ignored** | Anything else: travel beyond the slop that is not a swipe, a vertical or diagonal drag, a long press over 600 ms, a second pointer, a palm-sized contact (`touchMajor` above about 18 mm, read through `MotionEvent`), input during the lockout, or a gesture that starts while the page is still settling. |
+| Outcome                | Conditions                                                                                                                                                                                                                                                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tap**: wearer +1     | One pointer. Down to up within 350 ms. Total travel at most the platform touch slop (`ViewConfiguration.scaledTouchSlop`, 8 dp by default on Wear). Touch size below the palm limit.                                                                                                                        |
+| **Swipe**: opponent +1 | One pointer. Right to left. Horizontal travel at least 28% of the screen width, which is about 55 dp on a 44 mm Galaxy Watch. Angle within 30° of horizontal, so `abs(dx) ≥ 1.7 × abs(dy)`. Duration at most 600 ms. Release velocity at least 250 dp/s, or travel at least 45% of the width.               |
+| **Ignored**            | Anything else: travel beyond the slop that is not a swipe, a vertical or diagonal drag, a long press over 600 ms, a second pointer, a palm-sized contact (`touchMajor` above about 18 mm, read through `MotionEvent`), input during the lockout, or a gesture that starts while the page is still settling. |
 
 The lockout is 1,000 ms after each recorded point. A rally with service takes longer than that, so the lockout only removes accidental double taps. Make it a constant that can be tuned after the device trial.
 
@@ -92,18 +92,18 @@ This keeps the existing `expectedSequence` contract intact.
 
 All changes are additive and keep the `ping_pong_scoreboard_phone_v1` capability and paths.
 
-| Field or kind | Direction | Behavior |
-|---|---|---|
-| `WatchSnapshot.target` (11 or 21, optional) | backend → phone → watch | Required for local outcome and switch-hands decisions. |
-| `WatchSnapshot.recentActionIds` (optional, the last 16, for game participants) | backend → phone → watch | The latest committed command IDs. A read that contains an in-flight point removes it from the overlay at once, so the overshow in Decision 3 disappears. |
-| `WatchSnapshot.switchHands` | backend → phone → watch | Same field, now computed with the shared rule. |
-| `WatchCommandKind.TakeOver` (new) | watch → phone | Takes over scoring of the selected game (Decision 7). `targetId` is the game ID, and `expectedSequence` is absent, so `WatchCommand.read` must accept a missing sequence for this kind as it does for `Point`. |
+| Field or kind                                                                  | Direction               | Behavior                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WatchSnapshot.target` (11 or 21, optional)                                    | backend → phone → watch | Required for local outcome and switch-hands decisions.                                                                                                                                                         |
+| `WatchSnapshot.recentActionIds` (optional, the last 16, for game participants) | backend → phone → watch | The latest committed command IDs. A read that contains an in-flight point removes it from the overlay at once, so the overshow in Decision 3 disappears.                                                       |
+| `WatchSnapshot.switchHands`                                                    | backend → phone → watch | Same field, now computed with the shared rule.                                                                                                                                                                 |
+| `WatchCommandKind.TakeOver` (new)                                              | watch → phone           | Takes over scoring of the selected game (Decision 7). `targetId` is the game ID, and `expectedSequence` is absent, so `WatchCommand.read` must accept a missing sequence for this kind as it does for `Point`. |
 
 **Mixed versions.**
 
-- *New watch, old phone:* the old phone rebuilds the snapshot through its own `WatchSnapshot.json()`, which drops unknown fields. The watch sees no `target` and runs in **compatibility mode**. Points still queue and display at once. The switch-hands cue waits for the saved `switchHands` flag. The watch does not stop at a local game point, and the server's `GAME_NOT_IN_PROGRESS` rejection rolls back any extra point. `TakeOver` gets `invalid` from the old phone, and the watch shows "Update Ping Pong on your phone".
-- *Old watch, new phone:* the old watch ignores the new fields and keeps the single-slot behavior.
-- *New phone, old backend:* the snapshot falls back to the phone's competition read. The phone computes `target` and the shared rule itself.
+- _New watch, old phone:_ the old phone rebuilds the snapshot through its own `WatchSnapshot.json()`, which drops unknown fields. The watch sees no `target` and runs in **compatibility mode**. Points still queue and display at once. The switch-hands cue waits for the saved `switchHands` flag. The watch does not stop at a local game point, and the server's `GAME_NOT_IN_PROGRESS` rejection rolls back any extra point. `TakeOver` gets `invalid` from the old phone, and the watch shows "Update Ping Pong on your phone".
+- _Old watch, new phone:_ the old watch ignores the new fields and keeps the single-slot behavior.
+- _New phone, old backend:_ the snapshot falls back to the phone's competition read. The phone computes `target` and the shared rule itself.
 
 **Failure ownership.** D1 remains authoritative. The watch owns only unconfirmed intent, in the queue. The phone holds no queue, and each relay is a stateless forward of one command.
 
@@ -122,12 +122,12 @@ Combined with the existing outcome rule (win at the target by two), this gives t
 
 This matches serve rotation. The owners confirmed it.
 
-| Surface | Implementation |
-|---|---|
-| Backend | One TypeScript helper next to `gameView`, used by the game view and the scoreboard projection. Both return `switchHands`. |
-| Web | Displays `game.switchHands` from the API instead of computing it. |
+| Surface              | Implementation                                                                                                                                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend              | One TypeScript helper next to `gameView`, used by the game view and the scoreboard projection. Both return `switchHands`.                                                                                  |
+| Web                  | Displays `game.switchHands` from the API instead of computing it.                                                                                                                                          |
 | Kotlin shared module | `GameRules.kt` in `apps/android/shared` holds `switchHands(a, b, target)` and `outcome(a, b, target)`. The phone uses them for its fallback read and banner. The watch uses them for the optimistic score. |
-| Test table | One JSON file, `deploy/fixtures/switch-hands.json`, holding about 30 score triples. Both the Node test runner and a JVM unit test read it, so the TypeScript and Kotlin versions cannot drift. |
+| Test table           | One JSON file, `deploy/fixtures/switch-hands.json`, holding about 30 score triples. Both the Node test runner and a JVM unit test read it, so the TypeScript and Kotlin versions cannot drift.             |
 
 The scorer's watch evaluates the rule on the optimistic score at `record()`. Other watches keep evaluating it on saved snapshots, with the existing once-per-boundary guard (`highestViewedPoints`). A rolled-back boundary point resets that guard to the confirmed total.
 
@@ -162,12 +162,12 @@ The watch offers **Score from this watch** on the management page when the snaps
 
 ### 8. Haptic patterns
 
-| Event | Pattern | Amplitude | Usage |
-|---|---|---|---|
-| Wearer point | 1 × 40 ms | 200 | `USAGE_TOUCH` |
-| Opponent point | 40 ms on, 110 ms off, 40 ms on | 200 | `USAGE_TOUCH` |
-| Rollback or rejection | 6 × 25 ms on and 35 ms off, about 360 ms in all | 255 | `USAGE_ALARM` |
-| Switch hands | Starts 250 ms after the point haptic. 3 × 400 ms on, 200 ms off between pulses, about 1.6 s in all. | 255 | `USAGE_ALARM` |
+| Event                 | Pattern                                                                                             | Amplitude | Usage         |
+| --------------------- | --------------------------------------------------------------------------------------------------- | --------- | ------------- |
+| Wearer point          | 1 × 40 ms                                                                                           | 200       | `USAGE_TOUCH` |
+| Opponent point        | 40 ms on, 110 ms off, 40 ms on                                                                      | 200       | `USAGE_TOUCH` |
+| Rollback or rejection | 6 × 25 ms on and 35 ms off, about 360 ms in all                                                     | 255       | `USAGE_ALARM` |
+| Switch hands          | Starts 250 ms after the point haptic. 3 × 400 ms on, 200 ms off between pulses, about 1.6 s in all. | 255       | `USAGE_ALARM` |
 
 The switch-hands pattern is three long pulses rather than one 800 ms pulse. Three pulses are countable, and nothing else in the app is longer than 40 ms. One long buzz is easier to mistake for the rattle or for a racket impact. Start each pattern with a single `VibrationEffect.createWaveform(timings, amplitudes, -1)`.
 
@@ -181,13 +181,13 @@ Speech stays as an extra cue after the vibration, with `USAGE_ASSISTANCE_SONIFIC
 
 **Path and lag.** The opponent's cue can only start after a commit. The scorer's cue starts at the tap.
 
-| Step | Typical time |
-|---|---|
-| Tap to commit (warm path, Table L below) | 0.4–1.2 s |
-| NestJS → push gateway → Apple push service | 0.1–0.4 s |
-| Apple push service → iPhone | 0.3–2 s typical. Best effort, and sometimes much longer. |
-| iPhone → Apple Watch mirror | 0.2–1 s |
-| **Total after the tap** | **about 1–4 s typical, with a long tail and occasional loss** |
+| Step                                       | Typical time                                                  |
+| ------------------------------------------ | ------------------------------------------------------------- |
+| Tap to commit (warm path, Table L below)   | 0.4–1.2 s                                                     |
+| NestJS → push gateway → Apple push service | 0.1–0.4 s                                                     |
+| Apple push service → iPhone                | 0.3–2 s typical. Best effort, and sometimes much longer.      |
+| iPhone → Apple Watch mirror                | 0.2–1 s                                                       |
+| **Total after the tap**                    | **about 1–4 s typical, with a long tail and occasional loss** |
 
 This cannot be simultaneous. The owners accepted the target "the opponent's cue arrives before the next serve, with the 95th percentile under 5 s after the tap". Delaying the scorer's own cue to match would make it worse for the person holding the watch. The design keeps the scorer's cue immediate and measures the skew.
 
@@ -213,11 +213,11 @@ This cannot be simultaneous. The owners accepted the target "the opponent's cue 
 
 **Contingency only.** The owners chose the Home Screen dashboard. If the spike fails, ask them to choose among these channels, which need a third-party iOS app but only one Worker `fetch`:
 
-| Channel | Cost | Notes |
-|---|---|---|
-| Pushover | $4.99 one-time | Priority 1 bypasses quiet hours. It has a watch app. |
-| Telegram bot | Free | About 1 message per second per chat. |
-| ntfy | Free iOS app | A self-hosted server needs the ntfy.sh upstream. |
+| Channel      | Cost           | Notes                                                |
+| ------------ | -------------- | ---------------------------------------------------- |
+| Pushover     | $4.99 one-time | Priority 1 bypasses quiet hours. It has a watch app. |
+| Telegram bot | Free           | About 1 message per second per chat.                 |
+| ntfy         | Free iOS app   | A self-hosted server needs the ntfy.sh upstream.     |
 
 All three reach the Apple Watch the same way, as mirrored notifications, with similar lag. The gateway interface takes a channel, so a contingency channel is an adapter rather than a redesign.
 
@@ -236,20 +236,20 @@ These are estimates. No baseline is recorded yet, because task 3.1 of `improve-w
 
 **Table L**
 
-| Hop | Warm | Cold or degraded |
-|---|---|---|
-| Dimmed screen: first tap only wakes the screen. Then `onStart`, phone discovery (`find`, up to 4 s) and a snapshot read before `canWrite` is true. | 0.6–2 s of blocked input | Up to 16 s (4 s discovery plus 12 s read) |
-| Tap → `commandStore.save()` (`commit()` on the main thread) → send | 5–30 ms | — |
-| Data Layer request, watch → phone (Bluetooth) | 30–150 ms | 0.3–2 s over Wi-Fi or cloud relay. 0.5–1.5 s if the phone process must start for `WearableListenerService`. |
-| Phone: `loadProfile(onlyIfMissing)` and `authenticated` | Under 5 ms | One extra HTTPS round trip after a phone process restart |
-| `POST /points`: phone → Cloudflare edge, Access, Worker, container Durable Object → NestJS | 60–200 ms (mobile RTT 30–100 ms, reused TLS) | +100–300 ms TLS on a new connection. 3–25 s on a container cold start. |
-| NestJS: `findWithGame` and `recordPoint`, 2 D1 round trips through the intercept | 20–100 ms | — |
-| Phone: `GET .../scoreboard` for the confirmed snapshot (850 ms budget) | 80–300 ms | Skipped after 850 ms, then a watch refresh read (+1 round trip) |
-| Data Layer reply, phone → watch | 30–150 ms | 0.3–2 s |
-| Watch `applySnapshot` and recomposition | About 20 ms | — |
-| **Tap → score visible** | **about 0.3–1 s** | **2–12 s, then "Score change unconfirmed" at 12 s** |
-| Switch hands: snapshot → TTS audio start | 0.2–0.5 s after the score | Vibration only if TTS is unavailable or fails |
-| Second viewer (web): commit → Durable Object publish → server-sent events → snapshot GET → render | 0.2–0.8 s | Up to the 27–33 s fallback poll if the event is missed |
+| Hop                                                                                                                                                | Warm                                         | Cold or degraded                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Dimmed screen: first tap only wakes the screen. Then `onStart`, phone discovery (`find`, up to 4 s) and a snapshot read before `canWrite` is true. | 0.6–2 s of blocked input                     | Up to 16 s (4 s discovery plus 12 s read)                                                                   |
+| Tap → `commandStore.save()` (`commit()` on the main thread) → send                                                                                 | 5–30 ms                                      | —                                                                                                           |
+| Data Layer request, watch → phone (Bluetooth)                                                                                                      | 30–150 ms                                    | 0.3–2 s over Wi-Fi or cloud relay. 0.5–1.5 s if the phone process must start for `WearableListenerService`. |
+| Phone: `loadProfile(onlyIfMissing)` and `authenticated`                                                                                            | Under 5 ms                                   | One extra HTTPS round trip after a phone process restart                                                    |
+| `POST /points`: phone → Cloudflare edge, Access, Worker, container Durable Object → NestJS                                                         | 60–200 ms (mobile RTT 30–100 ms, reused TLS) | +100–300 ms TLS on a new connection. 3–25 s on a container cold start.                                      |
+| NestJS: `findWithGame` and `recordPoint`, 2 D1 round trips through the intercept                                                                   | 20–100 ms                                    | —                                                                                                           |
+| Phone: `GET .../scoreboard` for the confirmed snapshot (850 ms budget)                                                                             | 80–300 ms                                    | Skipped after 850 ms, then a watch refresh read (+1 round trip)                                             |
+| Data Layer reply, phone → watch                                                                                                                    | 30–150 ms                                    | 0.3–2 s                                                                                                     |
+| Watch `applySnapshot` and recomposition                                                                                                            | About 20 ms                                  | —                                                                                                           |
+| **Tap → score visible**                                                                                                                            | **about 0.3–1 s**                            | **2–12 s, then "Score change unconfirmed" at 12 s**                                                         |
+| Switch hands: snapshot → TTS audio start                                                                                                           | 0.2–0.5 s after the score                    | Vibration only if TTS is unavailable or fails                                                               |
+| Second viewer (web): commit → Durable Object publish → server-sent events → snapshot GET → render                                                  | 0.2–0.8 s                                    | Up to the 27–33 s fallback poll if the event is missed                                                      |
 
 With this change, the visible score changes about 20 ms after the gesture, whatever the network does.
 
