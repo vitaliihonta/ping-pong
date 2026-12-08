@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Keep score from your Wear OS watch, follow matches live, and organize table tennis competitions on Android and the web."
+    />
+    <link rel="icon" href="/public/ping-pong.png" type="image/png" />
+    <link rel="stylesheet" href="/src/pages/about/about.css" />
+    <title>Ping Pong | Table tennis scoring</title>
+  </head>
+  <body>
+    <header class="uchiha-header about-header">
+      <div class="about-wrap about-bar">
+        <a class="about-brand" href="/about">
+          <img src="/public/ping-pong.png" width="32" height="32" alt="" />
+          Ping Pong
+        </a>
+        <a class="nav-link" href="https://github.com/vitaliihonta/ping-pong">GitHub</a>
+      </div>
+    </header>
+
+    <main class="about-wrap">
+      <section class="about-hero" aria-labelledby="about-title">
+        <div class="about-intro">
+          <h1 id="about-title">Keep the rally going.</h1>
+          <p>Score table tennis from your watch and follow every point live on Android or the web.</p>
+          <div class="about-entry">
+            <a class="action" href="/">Open Ping Pong</a>
+            <p>Only invited players can play on this instance.</p>
+          </div>
+        </div>
+        <figure class="about-match">
+          <img
+            class="about-browser"
+            src="/src/pages/about/assets/web-scoreboard.png"
+            width="2040"
+            height="1350"
+            alt="Web scoreboard showing Maya leading Alex 8–6, with a rally history."
+          />
+          <img
+            class="about-watch"
+            src="/src/pages/about/assets/wear-scoreboard.png"
+            width="454"
+            height="454"
+            alt="The same 8–6 score on a round Wear OS watch."
+          />
+          <figcaption>Live scoring on web and Wear OS</figcaption>
+        </figure>
+      </section>
+
+      <section class="about-features" aria-labelledby="about-features">
+        <h2 id="about-features">From first serve to rematch</h2>
+        <div class="about-feature-grid">
+          <article class="panel about-feature">
+            <div class="about-feature-copy">
+              <h3>Bring players together</h3>
+              <p>Create a competition, invite players, and start games to 11 or 21. Follow live scores and wins from your browser.</p>
+            </div>
+            <img
+              class="about-browser"
+              src="/src/pages/about/assets/web-competition.png"
+              width="2040"
+              height="1350"
+              alt="Friday Table Tennis competition on the web with four players and a live match."
+              loading="lazy"
+            />
+          </article>
+          <article class="panel about-feature about-phone-feature">
+            <div class="about-feature-copy">
+              <h3>See how the game unfolded</h3>
+              <p>Score by touch or voice on Wear OS with a paired Android phone. Review the rally history, undo a point, or start a rematch.</p>
+            </div>
+            <img
+              class="about-phone"
+              src="/src/pages/about/assets/android-scoreboard.png"
+              width="1080"
+              height="2400"
+              alt="Android scoreboard showing Maya and Alex, point controls, and the match history."
+              loading="lazy"
+            />
+          </article>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

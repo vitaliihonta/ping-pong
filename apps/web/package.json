@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:about": "vite build --mode about",
     "check": "tsc -p tsconfig.json"
   },
   "dependencies": {

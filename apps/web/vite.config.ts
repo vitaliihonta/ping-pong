@@ -1,10 +1,21 @@
+import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   resolve: { tsconfigPaths: true },
+  ...(mode === "about" && {
+    publicDir: "src/pages/about/public",
+    build: {
+      outDir: "dist-about",
+      rolldownOptions: {
+        input: resolve(import.meta.dirname, "about.html"),
+        output: { assetFileNames: "about-assets/[name]-[hash][extname]" },
+      },
+    },
+  }),
   server: {
     strictPort: true,
     proxy: {
@@ -13,4 +24,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
