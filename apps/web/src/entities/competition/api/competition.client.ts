@@ -73,3 +73,10 @@ export function abandonGame(id: string, gameId: string) {
     { body: {} },
   );
 }
+
+export function takeOverScoring(id: string, gameId: string) {
+  return request<CompetitionGame>(
+    `${competitionGameHref(id, gameId).slice(1)}/scorer`,
+    { body: {} },
+  );
+}

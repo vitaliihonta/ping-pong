@@ -14,7 +14,7 @@ const eventPath = new RegExp(
   "i",
 );
 const mutationPath = new RegExp(
-  `^/api/competitions/(${competitionIdPattern})/(?:end|games(?:/${competitionIdPattern}/(?:points|rematch|abandon|undo|redo|dismiss|voice/save))?)/?$`,
+  `^/api/competitions/(${competitionIdPattern})/(?:end|games(?:/${competitionIdPattern}/(?:points|scorer|rematch|abandon|undo|redo|dismiss|voice/save))?)/?$`,
   "i",
 );
 
@@ -33,7 +33,7 @@ export async function fetchPrivateSite(request, env, ctx) {
 
   const origin = request.headers.get("Origin");
   if (
-    request.method === "POST" &&
+    (request.method === "POST" || request.method === "DELETE") &&
     url.pathname.startsWith("/api/") &&
     ((origin !== null && origin !== url.origin) ||
       (origin === null && request.headers.has("Cookie")))

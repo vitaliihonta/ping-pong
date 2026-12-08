@@ -141,6 +141,22 @@ export class CompetitionsController {
     );
   }
 
+  @Post(":id/games/:gameId/scorer")
+  @HttpCode(200)
+  async takeOverScoring(
+    @Headers(identityHeader) identity: string | undefined,
+    @Param("id") id: string,
+    @Param("gameId") gameId: string,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const actor = await this.players.require(identity);
+    return replyWithRevision(
+      response,
+      id,
+      await this.competitions.takeOverScoring(actor.id, id, gameId),
+    );
+  }
+
   @Post(":id/games/:gameId/dismiss")
   @HttpCode(200)
   async dismissGame(

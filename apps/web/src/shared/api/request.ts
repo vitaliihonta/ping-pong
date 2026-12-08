@@ -19,6 +19,7 @@ export async function request<T>(
   options: {
     signal?: AbortSignal;
     body?: object;
+    method?: "POST" | "DELETE";
     photo?: Blob;
     voice?: Blob;
   } = {},
@@ -37,7 +38,7 @@ export async function request<T>(
       body: options.voice,
     }),
     ...(options.body && {
-      method: "POST",
+      method: options.method ?? "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(options.body),
     }),
@@ -86,6 +87,7 @@ export async function request<T>(
       body?.code,
     );
   }
+  if (response.status === 204) return undefined as T;
   if (!response.headers.get("content-type")?.includes("application/json")) {
     throw new ApiError(
       "The server returned an unexpected response. Try again.",

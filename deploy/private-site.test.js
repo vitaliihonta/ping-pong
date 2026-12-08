@@ -93,7 +93,7 @@ for (const email of [owner, tester]) {
 
 test("browser API writes require a matching origin and native bearer writes can omit it", async () => {
   const origin = "https://ping-pong.example.com";
-  for (const [headers, expected] of [
+  for (const [headers, expected, method = "POST"] of [
     [{ Cookie: "CF_Authorization=session", Origin: origin }, 200],
     [{ Cookie: "CF_Authorization=session" }, 403],
     [
@@ -104,9 +104,11 @@ test("browser API writes require a matching origin and native bearer writes can 
       403,
     ],
     [{ Authorization: "Bearer cloudflare-token" }, 200],
+    [{ Cookie: "CF_Authorization=session", Origin: origin }, 200, "DELETE"],
+    [{ Cookie: "CF_Authorization=session" }, 403, "DELETE"],
   ]) {
     const response = await fetchPrivateSite(
-      new Request(`${origin}/api/players`, { method: "POST", headers }),
+      new Request(`${origin}/api/players`, { method, headers }),
       { PING_PONG: { getByName: () => ({ fetch: () => Response.json({}) }) } },
       accessFor(owner),
     );
@@ -313,4 +315,9 @@ test("only successful private mutation responses can publish revisions", async (
   assert.equal(voiceSave.headers.has(idHeader), false);
   await Promise.all(background);
   assert.deepEqual(published, [3, 4, 5, 6]);
+
+  metadata = "7";
+  await send(`/api/competitions/${id}/games/${gameId}/scorer`);
+  await Promise.all(background);
+  assert.deepEqual(published, [3, 4, 5, 6, 7]);
 });

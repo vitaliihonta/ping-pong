@@ -46,6 +46,10 @@ internal class CompetitionApiClient(private val token: String) {
             .toCompetitionGame()
     }
 
+    fun takeOverScoring(id: String, gameId: String): CompetitionGame =
+        request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/scorer", JSONObject())
+            .toCompetitionGame()
+
     fun rematch(id: String, gameId: String): CompetitionGame =
         request("competitions/${Uri.encode(id)}/games/${Uri.encode(gameId)}/rematch", JSONObject())
             .toCompetitionGame()
@@ -95,6 +99,7 @@ private fun JSONObject.toCompetitionGame(): CompetitionGame {
         historyVersion = if (isNull("historyVersion")) null else getLong("historyVersion"),
         history = optJSONObject("history")?.toGameHistory(),
         dismissalRevision = if (isNull("dismissalRevision")) null else getLong("dismissalRevision"),
+        savedSwitchHands = if (isNull("switchHands")) null else getBoolean("switchHands"),
         scores = getJSONArray("players").objects { CompetitionScore(it.getString("id"), it.getLong("score")) },
     )
 }

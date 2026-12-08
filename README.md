@@ -109,7 +109,10 @@ origin and its Access application available for legacy clients.
    random keys of at least 32 bytes. Use an independent base64url-encoded
    32-byte recovery key. Restart the staging container when changing its
    environment. Retain the previous signing key during rotation for the
-   lifetime of outstanding access JWTs.
+   lifetime of outstanding access JWTs. For switch-hands alerts, run
+   `node deploy/generate-vapid-keys.mjs` and set its output as the Worker
+   secrets `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. Keep the pair stable,
+   because a new public key invalidates every saved browser subscription.
 3. Verify the staging `DB` binding and apply migrations `0008`–`0010`
    there before deploying. Open the staging web app and confirm that it
    shows Sign in, the bootstrap denies an unapproved account, and a signed-in

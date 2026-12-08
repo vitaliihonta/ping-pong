@@ -24,6 +24,13 @@ internal class WatchScoreboardApiClient(private val token: String) {
             WatchScoreboardRead(snapshot, response.getBoolean("competitionOpen"))
         }
 
+    // The private container sleeps when idle. A cheap authenticated read starts it before the first write.
+    suspend fun warmUp() {
+        withContext(Dispatchers.IO) {
+            requestBytes("$apiOrigin/api/health", bearer = token, readTimeoutMillis = 30_000)
+        }
+    }
+
     suspend fun saved(game: WatchGame, actionId: String): JSONObject {
         val response = JSONObject().put("status", "saved").put("actionId", actionId)
         try {

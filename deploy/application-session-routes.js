@@ -51,7 +51,7 @@ export function applicationAuthorization(request) {
 export function applicationRouteAllowed(path, method) {
   if (method === "GET" || method === "HEAD") {
     if (
-      /^\/(?:assets\/[A-Za-z0-9._-]+|ping-pong\.png|games(?:\/[A-Za-z0-9-]+)?|players|competitions(?:\/[A-Za-z0-9-]+(?:\/games\/[A-Za-z0-9-]+)?)?)?$/.test(
+      /^\/(?:assets\/[A-Za-z0-9._-]+|ping-pong\.png|manifest\.webmanifest|sw\.js|icons\/[A-Za-z0-9._-]+|games(?:\/[A-Za-z0-9-]+)?|players|competitions(?:\/[A-Za-z0-9-]+(?:\/games\/[A-Za-z0-9-]+)?)?)?$/.test(
         path,
       )
     ) {
@@ -60,11 +60,14 @@ export function applicationRouteAllowed(path, method) {
   }
   if (
     (method === "GET" || method === "POST") &&
-    /^\/api\/(?:health|db\/health|me|players|competitions|game-invitations)(?:\/[A-Za-z0-9._-]+)*\/?$/.test(
+    /^\/api\/(?:health|db\/health|me|players|competitions|game-invitations|push)(?:\/[A-Za-z0-9._-]+)*\/?$/.test(
       path,
     ) &&
     !path.split("/").some((part) => part === "." || part === "..")
   ) {
+    return "protected";
+  }
+  if (method === "DELETE" && path === "/api/push/subscriptions") {
     return "protected";
   }
 }

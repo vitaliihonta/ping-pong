@@ -77,6 +77,26 @@ internal class CompetitionScreenState(
             current.games.none { it.rematchOfId == game.id }
     }
 
+    // A participant can take over scoring of a live game that another participant organizes.
+    fun canTakeOver(game: CompetitionGame): Boolean {
+        val viewerId = session.account?.player?.id ?: return false
+        return competition?.summary?.isOpen == true && game.status == CompetitionGameStatus.InProgress &&
+            game.creatorId != viewerId && game.scores.any { it.playerId == viewerId }
+    }
+
+    fun takeOverScoring(displayed: CompetitionGame) = requests.run {
+        val current = competition ?: return@run
+        val game = competitionGame ?: return@run
+        if (game.id != displayed.id || !canTakeOver(game)) return@run
+        try {
+            val saved = session.authenticated { repository.takeOverScoring(it, current.summary.id, game.id) }
+            refreshAfterWrite(current.summary.id, saved)
+        } catch (error: ApiFailure) {
+            if (error.status == 403 || error.status == 409) requestCompetitionRefresh()
+            throw error
+        }
+    }
+
     fun canFinish(game: CompetitionGame) =
         competition?.canFinish(game, session.account?.player?.id) == true
 

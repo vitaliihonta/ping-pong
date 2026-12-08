@@ -4,15 +4,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.vhonta.pingpong.scoreboard.GameOutcome
+import dev.vhonta.pingpong.scoreboard.GameRules
 import dev.vhonta.pingpong.scoreboard.WatchCommand
 import dev.vhonta.pingpong.scoreboard.WatchCommandKind
 import dev.vhonta.pingpong.scoreboard.WatchGame
 import dev.vhonta.pingpong.scoreboard.WatchSnapshot
 import dev.vhonta.pingpong.scoreboard.uuid
-import dev.vhonta.pingpong.wear.data.InvitationPhoneClient
+import dev.vhonta.pingpong.wear.data.InvitationPhone
 import dev.vhonta.pingpong.wear.data.PendingWatchCommand
 import dev.vhonta.pingpong.wear.data.PendingWatchCommandStore
-import dev.vhonta.pingpong.wear.data.ScoreboardPhoneClient
+import dev.vhonta.pingpong.wear.data.ScoreboardPhone
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,16 +28,19 @@ import org.json.JSONObject
 
 internal data class WatchInvitation(val id: String, val phoneId: String, val game: WatchGame?, val name: String?)
 private const val REFRESHING_SCORE = "Refreshing score…"
+private const val STARTING_SERVER = "Starting server…"
+// A cold API container can take up to 25 s to start. Treat early failures after opening a game as a start-up.
+private const val STARTUP_GRACE_MILLIS = 30_000L
 
 internal class WatchScoreboardState(
     private val scope: CoroutineScope,
-    private val phone: ScoreboardPhoneClient,
-    private val invitations: InvitationPhoneClient,
+    private val phone: ScoreboardPhone,
+    private val invitations: InvitationPhone,
     private val commandStore: PendingWatchCommandStore,
-    private val announceSwitchHands: () -> Unit,
-    private val stopSwitchHands: () -> Unit,
+    private val cues: ScoreboardCues,
     private val pendingVoiceActionId: (WatchGame) -> String?,
-) {
+    private val clock: () -> Long,
+) : ScoringInput {
     var created by mutableStateOf<WatchGame?>(null)
         private set
     var invitation by mutableStateOf<WatchInvitation?>(null)
@@ -54,16 +59,23 @@ internal class WatchScoreboardState(
         private set
     var snapshotReads by mutableLongStateOf(0L)
         private set
+    var lastPointAt by mutableStateOf<Long?>(null)
+        private set
+    var ambient by mutableStateOf(false)
+        private set
 
     private var phoneId: String? = null
     private var phoneReachable = false
     private var accountId by mutableStateOf<String?>(null)
+    // Undo, Redo, Finish and TakeOver. Points use the queue.
     private var pending by mutableStateOf(commandStore.load())
+    private val queue = PointQueue(scope, phone, commandStore, paused = { busy }, onEvent = ::onQueueEvent)
     private var rejectedCorrection by mutableStateOf<Pair<WatchGame, Long>?>(null)
     private var reconcile = pending != null
     private var generation = 0
     private var viewRevision: Long? = null
     private var highestViewedPoints = 0L
+    private var openedAt = 0L
     private var poll: Job? = null
     private var reading: Job? = null
     private var action: Job? = null
@@ -73,7 +85,9 @@ internal class WatchScoreboardState(
 
     val pendingGame: WatchGame?
         get() = pending?.command?.game?.takeIf { it.accountId == accountId }
-    val canWrite get() = connection == null && !busy && pending == null
+    private val canSend get() = connection == null && !busy && pending == null
+    // Corrections, Finish and voice use confirmed state, so they wait for queued points.
+    val canWrite get() = canSend && queue.points.isEmpty()
     val canRetry get() = connection == null && !busy && pendingGame == selected && pendingGame != null
     val voiceGame: WatchGame?
         get() = snapshot?.takeIf {
@@ -83,14 +97,123 @@ internal class WatchScoreboardState(
         }?.game
     val voicePhoneId get() = phoneId.takeIf { voiceGame != null }
 
-    fun refreshVoiceScore(confirmed: WatchSnapshot? = null) {
-        if (confirmed == null || !applySnapshot(confirmed, fromRead = false)) refresh.trySend(Unit)
+    /** The confirmed score with the queued points applied in order. */
+    val displayed: WatchSnapshot?
+        get() = snapshot?.withQueued(queue.points.map { it.command })
+
+    /** An in-progress game is selected, so the screen stays on and the Ongoing Activity runs. */
+    val liveGame: WatchGame?
+        get() = snapshot?.takeIf { it.game == selected && it.result == null }?.game
+
+    /** Unconfirmed points still need the process after the player leaves the game. */
+    val sendingInBackground get() = queue.points.isNotEmpty()
+
+    val queuedPoints: Int get() = selected?.let(queue::count) ?: 0
+
+    // Gestures need a confirmed game the wearer scores. They wait for neither the phone nor earlier points.
+    val canRecord: Boolean
+        get() {
+            val saved = snapshot ?: return false
+            if (saved.game != selected || saved.game.accountId != accountId || !saved.canScore) return false
+            if (pending?.command?.kind == WatchCommandKind.Finish) return false
+            return !locallyFinished(saved)
+        }
+
+    val canTakeOver: Boolean
+        get() = snapshot?.let { it.canTakeOver && !it.organizer && it.game == selected } == true && canSend
+
+    /** True when Undo would remove the latest point before it leaves the watch. */
+    val canUndoUnsent: Boolean
+        get() {
+            val game = selected ?: return false
+            val latest = queue.points.lastOrNull { it.command.game == game } ?: return false
+            return latest.command.actionId != queue.inFlight
+        }
+
+    val queueStatus: String?
+        get() {
+            val count = queuedPoints
+            if (count == 0) return null
+            val points = if (count == 1) "1 point" else "$count points"
+            return when {
+                queue.retrying && clock() - openedAt < STARTUP_GRACE_MILLIS -> STARTING_SERVER
+                queue.retrying -> "$points waiting"
+                else -> "Saving $points…"
+            }
+        }
+
+    fun scoringGate() = ScoringGate(lastPointAtMillis = lastPointAt, ambient = ambient)
+
+    fun updateAmbient(active: Boolean) {
+        if (ambient == active) return
+        ambient = active
+        if (!active) refresh.trySend(Unit)
     }
 
-    private fun showSwitchHands() {
+    /**
+     * Applies a voice save. Returns true when it was one point, which then gets the point confirmation.
+     */
+    fun refreshVoiceScore(confirmed: WatchSnapshot? = null): Boolean {
+        val before = snapshot
+        val side = if (confirmed != null && before != null) pointSide(before, confirmed) else null
+        val viewed = highestViewedPoints
+        if (confirmed == null || !applySnapshot(confirmed, fromRead = false, followCue = side == null)) {
+            refresh.trySend(Unit)
+            return false
+        }
+        if (side == null) return false
+        highestViewedPoints = viewed
+        return record(ScoringSource.Voice, side)
+    }
+
+    override fun record(source: ScoringSource, side: ScoringSide): Boolean {
+        val saved = snapshot ?: return false
+        val game = saved.game
+        if (game != selected || game.accountId != accountId) return false
+        val playerId = when (side) {
+            ScoringSide.Wearer -> saved.players.firstOrNull { it.id == game.accountId }?.id
+            ScoringSide.Opponent -> saved.players.firstOrNull { it.id != game.accountId }?.id
+        } ?: return false
+        val now = clock()
+        if (source != ScoringSource.Voice) {
+            if (!canRecord || lastPointAt?.let { now - it < ScoringGestureThresholds.LOCKOUT_MILLIS } == true) return false
+            val device = phoneId ?: return false
+            val command = WatchCommand(game, UUID.randomUUID().toString(), WatchCommandKind.Point, playerId)
+            if (!queue.append(PendingWatchCommand(device, command))) {
+                cues.rollback()
+                feedback = if (queue.points.size >= POINT_QUEUE_LIMIT) {
+                    "Too many points waiting. Bring the phone closer."
+                } else "Could not keep the point. Try again."
+                return false
+            }
+        }
+        lastPointAt = now
+        val shown = displayed ?: saved
+        val total = shown.players.sumOf { it.score }
+        val target = saved.target
+        // Without a target, an older phone sent the snapshot. Wait for the saved flag instead.
+        val boundary = when {
+            target != null -> GameRules.switchHands(shown.players[0].score, shown.players[1].score, target)
+            source == ScoringSource.Voice -> saved.switchHands
+            else -> false
+        }
+        val cue = boundary && total > highestViewedPoints
+        if (target != null || source == ScoringSource.Voice) highestViewedPoints = maxOf(highestViewedPoints, total)
+        cues.point(side, cue)
+        if (cue) showSwitchHands(announce = false)
+        return true
+    }
+
+    private fun locallyFinished(saved: WatchSnapshot): Boolean {
+        val target = saved.target ?: return false
+        val shown = displayed ?: return false
+        return GameRules.outcome(shown.players[0].score, shown.players[1].score, target) == GameOutcome.Finished
+    }
+
+    private fun showSwitchHands(announce: Boolean) {
         switchHandsTimer?.cancel()
         switchHandsVisible = true
-        announceSwitchHands()
+        if (announce) cues.switchHands()
         switchHandsTimer = scope.launch {
             delay(3_000)
             switchHandsVisible = false
@@ -100,10 +223,11 @@ internal class WatchScoreboardState(
     private fun clearSwitchHands() {
         switchHandsTimer?.cancel()
         switchHandsVisible = false
-        stopSwitchHands()
+        cues.stop()
     }
 
     fun start() {
+        queue.start()
         if (poll?.isActive == true) return
         stopListening = phone.listen { source ->
             if (source == phoneId && selected != null) refresh.trySend(Unit)
@@ -111,7 +235,7 @@ internal class WatchScoreboardState(
         poll = scope.launch {
             while (true) {
                 val started = generation
-                if (!busy) {
+                if (!busy && !ambient) {
                     val read = launch {
                         try {
                             readPhone(started)
@@ -132,12 +256,14 @@ internal class WatchScoreboardState(
         }
     }
 
-    fun stop() {
+    /** Stops reads. Queued points keep sending while the live-game service keeps the process in the foreground. */
+    fun stop(keepSending: Boolean = false) {
         generation++
         clearSwitchHands()
         poll?.cancel()
         phoneReachable = false
         action?.cancel()
+        if (!keepSending) queue.stop()
         stopListening?.invoke()
         stopListening = null
         connection = "Connecting to phone…"
@@ -154,6 +280,8 @@ internal class WatchScoreboardState(
         highestViewedPoints = 0L
         viewRevision = null
         feedback = null
+        lastPointAt = null
+        openedAt = clock()
         connection = "Loading game…"
         refresh.trySend(Unit)
     }
@@ -174,8 +302,9 @@ internal class WatchScoreboardState(
     }
 
     private suspend fun readPhone(started: Int) {
+        val queuedPhone = queue.points.firstOrNull()?.phoneId
         val current = phoneId.takeIf { selected != null && phoneReachable }
-            ?: phone.find(phoneId ?: pending?.phoneId)?.id
+            ?: phone.find(phoneId ?: pending?.phoneId ?: queuedPhone)
         if (started != generation) return
         if (current == null) {
             val legacy = invitations.pending()
@@ -194,7 +323,7 @@ internal class WatchScoreboardState(
             }
             return
         }
-        val previousPhone = phoneId ?: pending?.phoneId
+        val previousPhone = phoneId ?: pending?.phoneId ?: queuedPhone
         if (previousPhone != null && previousPhone != current) clearAccount()
         phoneId = current
         phoneReachable = true
@@ -212,6 +341,7 @@ internal class WatchScoreboardState(
             "ok" -> {
                 val saved = WatchSnapshot.read(reply.getJSONObject("snapshot"))
                 if (!applySnapshot(saved, fromRead = true) || selected != game) return
+                if (queue.retrying) queue.retryNow()
                 val unconfirmed = pending
                 if (reconcile && unconfirmed?.phoneId == current && unconfirmed.command.game == game) {
                     reconcile = false
@@ -222,13 +352,18 @@ internal class WatchScoreboardState(
                 clearSwitchHands()
                 snapshot = null
                 if (pending?.command?.game == game) clearPending()
+                if (queue.dropGame(game) > 0) cues.rollback()
                 connection = "This game is unavailable on the watch."
             }
+            "unavailable" -> if (clock() - openedAt < STARTUP_GRACE_MILLIS) {
+                // The phone answered, so it is reachable. The API is still starting. Keep polling.
+                if (snapshot == null || connection != null) connection = STARTING_SERVER
+            } else handleStatus(reply)
             else -> handleStatus(reply)
         }
     }
 
-    private fun applySnapshot(saved: WatchSnapshot, fromRead: Boolean): Boolean {
+    private fun applySnapshot(saved: WatchSnapshot, fromRead: Boolean, followCue: Boolean = true): Boolean {
         val game = selected ?: return false
         val previous = snapshot
         if (saved.game != game || game.accountId != accountId || saved.revision < (previous?.revision ?: 0L)) return false
@@ -239,18 +374,50 @@ internal class WatchScoreboardState(
             return true
         }
         val followingGame = previous != null && saved.revision > previous.revision &&
-            (connection == null || connection == REFRESHING_SCORE)
+            (connection == null || connection == REFRESHING_SCORE || connection == STARTING_SERVER)
+        // A read that already contains an in-flight point removes it from the overlay, so it never counts twice.
+        queue.confirm(game, saved.recentActionIds)
         snapshot = saved
         if (fromRead) snapshotReads++
         connection = null
         val totalPoints = saved.players.sumOf { it.score }
+        if (previous != null && previous.organizer && !saved.organizer && saved.result == null) {
+            // Another participant took over scoring. Points recorded here can no longer be saved.
+            feedback = "${saved.organizerName ?: "Your opponent"} is now scoring"
+            if (queue.dropGame(game) > 0) {
+                cues.rollback()
+                clearSwitchHands()
+                highestViewedPoints = totalPoints
+            }
+        }
         if (saved.result != null) {
             clearSwitchHands()
-        } else if (followingGame && saved.switchHands && totalPoints > highestViewedPoints) {
-            showSwitchHands()
+        } else if (followCue && followingGame && saved.switchHands && totalPoints > highestViewedPoints) {
+            showSwitchHands(announce = true)
         }
         highestViewedPoints = maxOf(highestViewedPoints, totalPoints)
         return true
+    }
+
+    private fun onQueueEvent(event: PointQueueEvent) {
+        when (event) {
+            is PointQueueEvent.Saved -> {
+                val confirmed = event.snapshot
+                if (event.point.command.game != selected) return
+                if (confirmed == null || !applySnapshot(confirmed, fromRead = false)) refresh.trySend(Unit)
+            }
+            is PointQueueEvent.RolledBack -> {
+                cues.rollback()
+                if (event.game != selected) return
+                clearSwitchHands()
+                event.snapshot?.let { applySnapshot(it, fromRead = false, followCue = false) }
+                feedback = event.message
+                // Re-arm the cue for the next boundary after the confirmed score.
+                highestViewedPoints = snapshot?.players?.sumOf { it.score } ?: 0L
+                refresh.trySend(Unit)
+            }
+            is PointQueueEvent.AccountChanged -> handleStatus(event.reply)
+        }
     }
 
     private fun readOffers(currentPhoneId: String, reply: JSONObject) {
@@ -260,7 +427,8 @@ internal class WatchScoreboardState(
         }
         val owner = reply.uuid("accountId")
         if ((accountId != null && accountId != owner) ||
-            pending?.command?.game?.accountId?.let { it != owner } == true
+            pending?.command?.game?.accountId?.let { it != owner } == true ||
+            queue.points.any { it.command.game.accountId != owner }
         ) clearAccount()
         accountId = owner
         created = reply.optJSONObject("created")?.let(WatchGame::read)?.takeIf { it.accountId == owner }
@@ -303,27 +471,38 @@ internal class WatchScoreboardState(
                 feedback = "Could not open the game on phone"
             } finally {
                 busy = false
+                queue.wake()
                 refresh.trySend(Unit)
             }
         }
     }
 
-    fun award(displayed: WatchSnapshot, playerId: String) {
-        if (displayed != snapshot || !displayed.canScore || displayed.players.none { it.id == playerId }) return
-        submit(displayed, WatchCommandKind.Point, playerId)
-    }
-
     fun correct(displayed: WatchSnapshot, kind: WatchCommandKind) {
-        if (displayed != snapshot) return
+        if (displayed != snapshot || !canWrite) return
         val target = correctionTarget(displayed, kind) ?: return
         val version = displayed.historyVersion ?: return
         submit(displayed, kind, target.targetId, version)
     }
 
+    /** Undo of the latest point before it leaves the watch. No network write. */
+    fun undoUnsent() {
+        val game = selected ?: return
+        if (!canUndoUnsent || !queue.removeLatestUnsent(game)) return
+        // The removed point may have crossed a boundary. Cue again only when a point reaches it again.
+        clearSwitchHands()
+        highestViewedPoints = displayed?.players?.sumOf { it.score } ?: highestViewedPoints
+        lastPointAt = null
+    }
+
     fun finish(displayed: WatchSnapshot) {
         val version = displayed.historyVersion ?: return
-        if (displayed != snapshot || !displayed.canFinish) return
+        if (displayed != snapshot || !displayed.canFinish || !canWrite) return
         submit(displayed, WatchCommandKind.Finish, displayed.game.gameId, version)
+    }
+
+    fun takeOver(displayed: WatchSnapshot) {
+        if (displayed != snapshot || !canTakeOver) return
+        submit(displayed, WatchCommandKind.TakeOver, displayed.game.gameId)
     }
 
     fun correctionTarget(displayed: WatchSnapshot, kind: WatchCommandKind) =
@@ -331,12 +510,12 @@ internal class WatchScoreboardState(
         else when (kind) {
             WatchCommandKind.Undo -> displayed.undo
             WatchCommandKind.Redo -> displayed.redo
-            WatchCommandKind.Point, WatchCommandKind.Finish -> null
+            WatchCommandKind.Point, WatchCommandKind.Finish, WatchCommandKind.TakeOver -> null
         }
 
     private fun submit(displayed: WatchSnapshot, kind: WatchCommandKind, targetId: String, version: Long? = null) {
         val device = phoneId ?: return
-        if (!canWrite || displayed.game != selected || displayed.game.accountId != accountId) return
+        if (!canSend || displayed.game != selected || displayed.game.accountId != accountId) return
         val command = WatchCommand(displayed.game, UUID.randomUUID().toString(), kind, targetId, version)
         val unconfirmed = PendingWatchCommand(device, command)
         if (!commandStore.save(unconfirmed)) {
@@ -370,13 +549,15 @@ internal class WatchScoreboardState(
                         } else uncertain(automatic)
                     }
                     "invalid", "missing", "rejected" -> {
+                        val command = unconfirmed.command
                         val code = reply.optString("code")
                         if (code == "STALE_GAME_HISTORY" || code == "GAME_HISTORY_LOCKED") {
-                            val command = unconfirmed.command
                             command.expectedSequence?.let { rejectedCorrection = command.game to it }
                         }
                         clearPending()
-                        feedback = reply.optString("message").ifBlank { "This score change is unavailable." }
+                        feedback = if (command.kind == WatchCommandKind.TakeOver && reply.getString("status") == "invalid") {
+                            "Update Ping Pong on your phone to score from the watch."
+                        } else reply.optString("message").ifBlank { "This score change is unavailable." }
                     }
                     "account_changed", "signed_out" -> handleStatus(reply)
                     else -> uncertain(automatic)
@@ -389,6 +570,7 @@ internal class WatchScoreboardState(
                 uncertain(automatic)
             } finally {
                 busy = false
+                queue.wake()
                 if (confirmed?.let { applySnapshot(it, fromRead = false) } != true) {
                     if (connection == null) connection = REFRESHING_SCORE
                     refresh.trySend(Unit)
@@ -414,7 +596,11 @@ internal class WatchScoreboardState(
 
     private fun uncertain(automatic: Boolean) {
         if (!automatic) reconcile = true
-        feedback = if (pending?.command?.kind == WatchCommandKind.Finish) "Finish unconfirmed" else "Score change unconfirmed"
+        feedback = when (pending?.command?.kind) {
+            WatchCommandKind.Finish -> "Finish unconfirmed"
+            WatchCommandKind.TakeOver -> "Scoring change unconfirmed"
+            else -> "Score change unconfirmed"
+        }
         connection = "Checking connection…"
     }
 
@@ -439,7 +625,9 @@ internal class WatchScoreboardState(
         invitation = null
         feedback = null
         rejectedCorrection = null
+        lastPointAt = null
         clearPending()
+        queue.clear()
     }
 
     private fun clearPending() {

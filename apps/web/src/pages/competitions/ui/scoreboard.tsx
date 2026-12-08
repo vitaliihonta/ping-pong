@@ -14,6 +14,7 @@ import {
   displayName,
   gameResult,
   type PointAction,
+  takeOverScoring,
 } from "@/entities/competition";
 import { Avatar } from "@/entities/player";
 import { ApiError } from "@/shared/api/request";
@@ -119,6 +120,20 @@ function Scoreboard({
     onSuccess: refreshSaved,
     onError: refresh,
   });
+  const takeOver = useMutation({
+    mutationFn: () => takeOverScoring(competition.id, game.id),
+    onSuccess: refreshSaved,
+    onError: refresh,
+  });
+  // Tell a former scorer who took over, once their view sees the new organizer.
+  const [newScorerId, setNewScorerId] = useState<string>();
+  const previousCreatorId = useRef(game.creatorId);
+  useEffect(() => {
+    const previous = previousCreatorId.current;
+    previousCreatorId.current = game.creatorId;
+    if (game.creatorId === playerId) setNewScorerId(undefined);
+    else if (previous === playerId) setNewScorerId(game.creatorId);
+  }, [game.creatorId, playerId]);
 
   const gameOrganizer = playerId === game.creatorId;
   const correction = useGameCorrection(competition.id, game, playerId);
@@ -139,19 +154,16 @@ function Scoreboard({
     gameOrganizer &&
     competition.status === "open" &&
     game.status === "in_progress";
+  const canTakeOver =
+    !gameOrganizer &&
+    game.players.some(({ id }) => id === playerId) &&
+    competition.status === "open" &&
+    game.status === "in_progress";
   const canAbandon =
     competitionOrganizer &&
     competition.status === "open" &&
     game.status === "in_progress";
-  const totalPoints = game.players.reduce(
-    (total, player) => total + player.score,
-    0,
-  );
-  const reminderInterval = game.target === 11 ? 2 : 5;
-  const switchHands =
-    game.status === "in_progress" &&
-    totalPoints > 0 &&
-    totalPoints % reminderInterval === 0;
+  const switchHands = game.status === "in_progress" && game.switchHands;
   const retryAction =
     point.error &&
     (!(point.error instanceof ApiError) ||
@@ -166,7 +178,8 @@ function Scoreboard({
     point.isPending ||
     abandon.isPending ||
     rematch.isPending ||
-    finish.isPending;
+    finish.isPending ||
+    takeOver.isPending;
 
   return (
     <section aria-label="Scoreboard" className="panel space-y-4">
@@ -303,6 +316,34 @@ function Scoreboard({
           {...(retryAction && { retry: () => point.mutate(retryAction) })}
         />
       )}
+      {!gameOrganizer && newScorerId === game.creatorId && (
+        <p
+          role="status"
+          className="rounded-md border px-3 py-2 text-center font-medium wrap-anywhere"
+        >
+          {displayName(competition, game.creatorId)} is now scoring
+        </p>
+      )}
+      {canTakeOver && (
+        <div className="flex flex-col items-center gap-2">
+          {newScorerId !== game.creatorId && (
+            <p className="text-sm text-muted-foreground wrap-anywhere">
+              {displayName(competition, game.creatorId)} is scoring this game.
+            </p>
+          )}
+          <button
+            type="button"
+            className="action"
+            disabled={gameWritePending}
+            onClick={() => {
+              if (!takeOver.isPending) takeOver.mutate();
+            }}
+          >
+            {takeOver.isPending ? "Taking over…" : "Score from this device"}
+          </button>
+        </div>
+      )}
+      {takeOver.error && <RequestError error={takeOver.error} />}
       {gameOrganizer && (game.historyVersion !== undefined || game.history) && (
         <div className="flex flex-wrap justify-center gap-2">
           {(["undo", "redo"] as const).map((direction) => {

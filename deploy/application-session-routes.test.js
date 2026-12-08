@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { applicationRouteAllowed } from "./application-session-routes.js";
 import { fetchPrivateSite } from "./private-site.js";
 
 const origin = "https://sessions.example.com";
@@ -244,4 +245,27 @@ test("staged API scrubs client trust headers and rejects cross-origin cookie mut
   other.expire();
   assert.equal((await other.request(stream, { headers })).status, 403);
   assert.deepEqual(other.subscriptions, []);
+});
+
+test("app routes include the installable shell and push subscriptions", () => {
+  for (const path of ["/manifest.webmanifest", "/sw.js", "/icons/icon-192.png"])
+    assert.equal(applicationRouteAllowed(path, "GET"), "shell");
+  assert.equal(applicationRouteAllowed("/icons/../sw.js", "GET"), undefined);
+  assert.equal(
+    applicationRouteAllowed("/api/push/public-key", "GET"),
+    "protected",
+  );
+  for (const method of ["POST", "DELETE"])
+    assert.equal(
+      applicationRouteAllowed("/api/push/subscriptions", method),
+      "protected",
+    );
+  assert.equal(applicationRouteAllowed("/api/players", "DELETE"), undefined);
+  assert.equal(
+    applicationRouteAllowed(
+      `/api/competitions/${id}/games/${id}/scorer`,
+      "POST",
+    ),
+    "protected",
+  );
 });

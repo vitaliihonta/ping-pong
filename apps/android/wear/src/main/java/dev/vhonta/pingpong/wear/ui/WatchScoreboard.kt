@@ -1,35 +1,47 @@
 package dev.vhonta.pingpong.wear.ui
 
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.BasicSwipeToDismissBox
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.pager.PagerState
 import androidx.wear.compose.foundation.pager.VerticalPager
 import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.AnimatedPage
@@ -43,18 +55,30 @@ import dev.vhonta.pingpong.scoreboard.WatchCommandKind
 import dev.vhonta.pingpong.scoreboard.WatchGame
 import dev.vhonta.pingpong.scoreboard.WatchPlayer
 import dev.vhonta.pingpong.scoreboard.WatchSnapshot
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+// A stray swipe up must not leave later taps on Undo or Finish.
+private const val MANAGEMENT_RETURN_MILLIS = 8_000L
 
 @Composable
 internal fun WatchScoreboard(state: WatchScoreboardState, voice: WatchVoiceState) {
     val game = state.selected
+    val activity = LocalActivity.current
     key(game) {
         if (game == null) {
-            WatchGameOffers(state)
+            // The theme turns off system swipe-to-dismiss for the live page. Keep swipe-back here, where it is harmless.
+            SwipeBack(enabled = true, onBack = { activity?.finish() }) { WatchGameOffers(state) }
         } else {
-            BackHandler { state.showOffers() }
             WatchGamePages(game, state, voice)
         }
+    }
+}
+
+@Composable
+private fun SwipeBack(enabled: Boolean, onBack: () -> Unit, content: @Composable () -> Unit) {
+    BasicSwipeToDismissBox(onDismissed = onBack, userSwipeEnabled = enabled) { isBackground ->
+        if (!isBackground) content()
     }
 }
 
@@ -100,32 +124,73 @@ private fun WatchGamePages(game: WatchGame, state: WatchScoreboardState, voice: 
     val scope = rememberCoroutineScope()
     val requestVoice = rememberVoicePermission(voice, game) { scope.launch { pagerState.scrollToPage(0) } }
     val snapshot = state.snapshot
+    val live = state.liveGame == game
+    val onPoints = pagerState.currentPage == 0
+    var managementInput by remember { mutableIntStateOf(0) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        VerticalPager(
-            state = pagerState,
-            flingBehavior = PagerScaffoldDefaults.snapWithSpringFlingBehavior(state = pagerState),
-        ) { page ->
-            AnimatedPage(pageIndex = page, pagerState = pagerState) {
-                if (page == 0) {
-                    if (snapshot == null) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            StatusText(state.connection ?: "Loading game…", Modifier.fillMaxWidth(0.7f))
+    LiveBackHandler(live && onPoints, state::showOffers)
+    BackHandler(enabled = !(live && onPoints)) { state.showOffers() }
+    LaunchedEffect(live, pagerState.currentPage, managementInput) {
+        if (live && pagerState.currentPage == 1) {
+            delay(MANAGEMENT_RETURN_MILLIS)
+            pagerState.animateScrollToPage(0)
+        }
+    }
+
+    // A reversed or sloppy swipe on the live points page must not leave the game mid-rally.
+    SwipeBack(enabled = !(live && onPoints), onBack = state::showOffers) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            VerticalPager(
+                state = pagerState,
+                flingBehavior = PagerScaffoldDefaults.snapWithSpringFlingBehavior(state = pagerState),
+            ) { page ->
+                AnimatedPage(pageIndex = page, pagerState = pagerState) {
+                    if (page == 0) {
+                        if (snapshot == null) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                StatusText(state.connection ?: "Loading game…", Modifier.fillMaxWidth(0.7f))
+                            }
+                        } else {
+                            PointsPage(state, voice, pagerState)
                         }
                     } else {
-                        PointsPage(snapshot, state, voice)
+                        Box(
+                            Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent(PointerEventPass.Initial)
+                                        managementInput++
+                                    }
+                                }
+                            },
+                        ) {
+                            ManagementPage(game, snapshot, state, voice, requestVoice)
+                        }
                     }
-                } else {
-                    ManagementPage(game, snapshot, state, voice, requestVoice)
                 }
             }
+            VerticalPageIndicator(pagerState = pagerState, modifier = Modifier.align(Alignment.CenterEnd))
         }
-        VerticalPageIndicator(pagerState = pagerState, modifier = Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+/**
+ * On Wear OS 6, swipe-to-dismiss arrives as predictive back. On the live points page, a back from an edge swipe
+ * does nothing, and the hardware back button still returns to game selection.
+ */
+@Composable
+private fun LiveBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    PredictiveBackHandler(enabled = enabled) { progress ->
+        var edge = BackEventCompat.EDGE_NONE
+        progress.collect { event -> edge = event.swipeEdge }
+        if (edge == BackEventCompat.EDGE_NONE) onBack()
     }
 }
 
 @Composable
-private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState, voice: WatchVoiceState) {
+private fun PointsPage(state: WatchScoreboardState, voice: WatchVoiceState, pagerState: PagerState) {
+    // Show the confirmed score with the queued points applied, so a gesture changes the score at once.
+    val snapshot = state.displayed ?: return
     // The viewer is either the game's organizer or its opponent. Keep their sides fixed on both watches.
     val viewerIndex = snapshot.players.indexOfFirst { it.id == snapshot.game.accountId }
     val expectedViewerIndex = if (snapshot.organizer) 0 else 1
@@ -135,50 +200,58 @@ private fun PointsPage(snapshot: WatchSnapshot, state: WatchScoreboardState, voi
         snapshot.players
     }
     val colors = MaterialTheme.colorScheme
+    val ambient = state.ambient
+    val scoring = Modifier.scoringSurface(
+        enabled = snapshot.canScore,
+        gate = {
+            state.scoringGate().copy(
+                settling = pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f,
+            )
+        },
+        pagerMoved = { pagerState.isScrollInProgress || pagerState.currentPage != 0 },
+    ) { outcome ->
+        when (outcome) {
+            GestureOutcome.Tap -> state.record(ScoringSource.Tap, ScoringSide.Wearer)
+            GestureOutcome.Swipe -> state.record(ScoringSource.Swipe, ScoringSide.Opponent)
+            GestureOutcome.Ignored -> Unit
+        }
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Box(Modifier.fillMaxSize().clip(CircleShape).scoreboardCues(voice.activity, state.switchHandsVisible)) {
+        Box(
+            Modifier.fillMaxSize().clip(CircleShape)
+                .scoreboardCues(voice.activity.takeUnless { ambient }, state.switchHandsVisible && !ambient)
+                .then(scoring),
+        ) {
             Row(Modifier.fillMaxSize()) {
                 players.forEachIndexed { index, player ->
+                    // In ambient mode, scores are outlined on black to save the AMOLED screen.
                     PlayerHalf(
                         player = player,
-                        background = if (index == 0) colors.primary else colors.background,
-                        foreground = if (index == 0) colors.onPrimary else colors.onBackground,
+                        background = if (index == 0 && !ambient) colors.primary else Color.Black,
+                        foreground = if (index == 0 && !ambient) colors.onPrimary else colors.onBackground,
                         modifier = Modifier.weight(1f),
-                        showPointControl = snapshot.canScore,
-                        enabled = state.canWrite,
-                        onPoint = { state.award(snapshot, player.id) },
                     )
                 }
+            }
+            if (state.queuedPoints > 0 && !ambient) {
+                // A small dot while points wait for the phone. The management page says how many.
+                Box(
+                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(6.dp)
+                        .clip(CircleShape).background(colors.onBackground)
+                        .border(1.dp, colors.background, CircleShape),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PlayerHalf(
-    player: WatchPlayer,
-    background: Color,
-    foreground: Color,
-    modifier: Modifier,
-    showPointControl: Boolean,
-    enabled: Boolean,
-    onPoint: () -> Unit,
-) {
-    val input = if (showPointControl) {
-        Modifier.clickable(
-            enabled = enabled,
-            role = Role.Button,
-            onClickLabel = "Add one point for ${player.name}",
-            onClick = onPoint,
-        )
-    } else {
-        Modifier
-    }
+private fun PlayerHalf(player: WatchPlayer, background: Color, foreground: Color, modifier: Modifier) {
     val score = player.score.toString()
 
     Column(
-        modifier = modifier.fillMaxSize().background(background).then(input).padding(horizontal = 16.dp),
+        modifier = modifier.fillMaxSize().background(background).padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -190,9 +263,6 @@ private fun PlayerHalf(
             score, color = foreground, textAlign = TextAlign.Center, maxLines = 1,
             style = if (score.length <= 2) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displaySmall,
         )
-        if (showPointControl) {
-            Text("+1", color = foreground.copy(alpha = if (enabled) 1f else 0.5f), style = MaterialTheme.typography.titleSmall)
-        }
     }
 }
 
@@ -244,9 +314,17 @@ private fun ManagementPage(
             voice.status?.let { status -> item { StatusText(status) } }
             voice.lastHeard?.let { heard -> item { StatusText("Heard “$heard”") } }
         }
+        if (snapshot != null && state.canTakeOver) {
+            item { ScoreButton("Score from this watch", enabled = true, prominent = true) { state.takeOver(snapshot) } }
+            item { StatusText("${snapshot.organizerName ?: "Your opponent"} is scoring") }
+        }
+        state.queueStatus?.let { status -> item { StatusText(status) } }
         if (snapshot != null) {
             if (state.pendingGame == game) {
                 item { ScoreButton("Retry same action", state.canRetry, onClick = state::retry) }
+            } else if (state.canUndoUnsent) {
+                // The latest point has not left the watch, so Undo removes it with no network write.
+                item { ScoreButton("Undo", enabled = true, detail = "Unsent point", onClick = state::undoUnsent) }
             } else {
                 if (snapshot.canFinish) {
                     item { ScoreButton("Finish", state.canWrite, prominent = true) { state.finish(snapshot) } }

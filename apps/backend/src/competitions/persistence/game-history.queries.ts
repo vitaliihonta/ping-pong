@@ -210,9 +210,17 @@ const correctionCommands = sql`
 export const historyQueries = {
   command: (gameId: string, actionId: string) => sql<{
     kind: CommandKind;
+    actor_id: string;
     request_json: string;
   }>`
-    SELECT kind, request_json FROM game_commands WHERE game_id = ${gameId} AND command_id = ${actionId}`,
+    SELECT kind, actor_id, request_json FROM game_commands WHERE game_id = ${gameId} AND command_id = ${actionId}`,
+  // Lets a client that lost a reply see which of its points were saved.
+  recentPoints: (gameId: string) => sql<{ command_id: string }>`
+    SELECT c.command_id FROM game_commands AS c
+    JOIN game_events AS e ON e.game_id = c.game_id AND e.command_id = c.command_id
+      AND e.kind = 'point_awarded'
+    WHERE c.game_id = ${gameId} AND c.kind = 'award_point'
+    ORDER BY e.sequence DESC LIMIT 16`,
   corrections: (
     competitionId: string,
     viewerId: string | null,

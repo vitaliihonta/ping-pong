@@ -1,6 +1,7 @@
 package dev.vhonta.pingpong.mobile.data.watch
 
 import android.content.Context
+import android.os.SystemClock
 import com.google.android.gms.wearable.Wearable
 import dev.vhonta.pingpong.mobile.data.competitions.Competition
 import dev.vhonta.pingpong.mobile.data.competitions.CompetitionEvent
@@ -44,6 +45,7 @@ internal class WatchScoreboardBridge(
     private val messages = Wearable.getMessageClient(context)
     private data class Subscription(val game: WatchGame, val job: Job)
     private val subscriptions = mutableMapOf<String, Subscription>()
+    private var warmedAt: Long? = null
 
     fun publish(competitionId: String, saved: CompetitionGame) {
         val accountId = session.account?.player?.id ?: return
@@ -77,6 +79,7 @@ internal class WatchScoreboardBridge(
         session.loadProfile(onlyIfMissing = true)
         val accountId = session.account?.player?.id ?: return reply("signed_out")
         val prefix = WatchScoreboardProtocol.path
+        if (path == "$prefix/offers" || path == "$prefix/snapshot") warmUp()
         return when (path) {
             "$prefix/offers" -> offers(accountId)
             "$prefix/snapshot" -> {
@@ -95,6 +98,22 @@ internal class WatchScoreboardBridge(
                 if (game.accountId != accountId) reply("account_changed") else openOnPhone(game, invitationId)
             }
             else -> reply("unavailable")
+        }
+    }
+
+    // Start the API container while the watch opens a game, so its first point does not wait for a cold start.
+    private fun warmUp() {
+        val now = SystemClock.elapsedRealtime()
+        if (warmedAt?.let { now - it < 60_000L } == true) return
+        warmedAt = now
+        scope.launch {
+            try {
+                session.authenticated { token -> WatchScoreboardApiClient(token).warmUp() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The watch request that follows reports its own failure.
+            }
         }
     }
 
@@ -148,6 +167,7 @@ internal class WatchScoreboardBridge(
             WatchPlayer(score.playerId, name, score.points)
         }
         val organizer = game.creatorId == reference.accountId
+        val organizerName = competition.summary.roster.firstOrNull { it.id == game.creatorId }?.displayName
         val history = game.history.takeIf {
             organizer && competition.summary.isOpen && competition.games.none { it.rematchOfId == game.id }
         }
@@ -166,6 +186,11 @@ internal class WatchScoreboardBridge(
             history?.redo?.let { WatchCorrection(it.targetId, it.label) },
             game.dismissalRevision, competition.canFinish(game, reference.accountId),
             switchHands = game.switchHands,
+            target = game.target,
+            organizerId = game.creatorId,
+            organizerName = organizerName,
+            // Backends without the scoreboard route have no takeover route either.
+            canTakeOver = false,
         )
         return reply("ok").put("snapshot", view.json())
     }
@@ -182,6 +207,9 @@ internal class WatchScoreboardBridge(
                 )
                 WatchCommandKind.Point -> competitions.awardPoint(
                     token, reference.competitionId, reference.gameId, PointAction(command.targetId, command.actionId),
+                )
+                WatchCommandKind.TakeOver -> competitions.takeOverScoring(
+                    token, reference.competitionId, reference.gameId,
                 )
                 WatchCommandKind.Undo, WatchCommandKind.Redo -> {
                     val direction = if (command.kind == WatchCommandKind.Undo) CorrectionDirection.Undo else CorrectionDirection.Redo

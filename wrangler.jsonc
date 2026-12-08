@@ -33,7 +33,8 @@
   ],
   "vars": {
     "APPLICATION_SESSION_ORIGIN": "https://ping-pong.vhonta.dev",
-    "APPLICATION_SESSION_ACCESS_ISSUER": "https://vhonta.cloudflareaccess.com"
+    "APPLICATION_SESSION_ACCESS_ISSUER": "https://vhonta.cloudflareaccess.com",
+    "VAPID_SUBJECT": "https://ping-pong.vhonta.dev"
   },
   "containers": [
     {

@@ -8,6 +8,7 @@ export {
   createCompetitionGame,
   createRematch,
   endCompetition,
+  takeOverScoring,
 } from "./api/competition.client";
 export {
   CompetitionSnapshotPending,

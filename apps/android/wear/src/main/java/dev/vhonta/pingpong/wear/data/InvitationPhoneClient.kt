@@ -8,11 +8,17 @@ import kotlinx.coroutines.withTimeout
 
 internal data class LegacyInvitation(val phoneId: String?, val invitationId: String?)
 
-internal class InvitationPhoneClient(context: Context) {
+/** The invitation path of phone builds without the scoreboard capability. */
+internal interface InvitationPhone {
+    suspend fun pending(): LegacyInvitation
+    suspend fun open(phoneId: String, id: String): String
+}
+
+internal class InvitationPhoneClient(context: Context) : InvitationPhone {
     private val capabilities = Wearable.getCapabilityClient(context)
     private val messages = Wearable.getMessageClient(context)
 
-    suspend fun pending(): LegacyInvitation {
+    override suspend fun pending(): LegacyInvitation {
         val phones = withTimeout(4_000L) {
             capabilities.getCapability("ping_pong_invitation_phone", CapabilityClient.FILTER_REACHABLE).awaitWearable().nodes
         }
@@ -21,7 +27,7 @@ internal class InvitationPhoneClient(context: Context) {
         return LegacyInvitation(phone.id, invitation)
     }
 
-    suspend fun open(phoneId: String, id: String): String = request(phoneId, "open", id)
+    override suspend fun open(phoneId: String, id: String): String = request(phoneId, "open", id)
 
     private suspend fun request(phoneId: String, action: String, data: String): String = withTimeout(4_000L) {
         messages.sendRequest(phoneId, "/ping-pong/invitations/$action", data.encodeToByteArray())

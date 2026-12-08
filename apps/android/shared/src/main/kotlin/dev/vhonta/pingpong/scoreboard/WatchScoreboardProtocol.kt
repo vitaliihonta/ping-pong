@@ -24,7 +24,8 @@ internal data class WatchGame(
     }
 }
 
-internal enum class WatchCommandKind { Point, Undo, Redo, Finish }
+// Point and TakeOver carry no history sequence. TakeOver targets the selected game.
+internal enum class WatchCommandKind { Point, Undo, Redo, Finish, TakeOver }
 
 internal data class WatchCommand(
     val game: WatchGame,
@@ -39,7 +40,10 @@ internal data class WatchCommand(
     companion object {
         fun read(data: JSONObject): WatchCommand {
             val kind = WatchCommandKind.valueOf(data.getString("kind"))
-            val sequence = if (kind == WatchCommandKind.Point) null else data.getLong("expectedSequence")
+            val sequence = when (kind) {
+                WatchCommandKind.Point, WatchCommandKind.TakeOver -> null
+                else -> data.getLong("expectedSequence")
+            }
             require(sequence == null || sequence in 0..9_007_199_254_740_991L)
             return WatchCommand(
                 WatchGame.read(data.getJSONObject("game")), data.uuid("actionId"), kind,
@@ -79,6 +83,13 @@ internal data class WatchSnapshot(
     val canFinish: Boolean = false,
     val switchHands: Boolean = false,
     val confirmedActionId: String? = null,
+    // Absent from older phones, which rebuild the snapshot without unknown fields.
+    // Without a target, the watch waits for saved state to decide game point and switch hands.
+    val target: Int? = null,
+    val recentActionIds: List<String> = emptyList(),
+    val organizerId: String? = null,
+    val organizerName: String? = null,
+    val canTakeOver: Boolean = false,
 ) {
     fun json() = JSONObject().put("game", game.json()).put("revision", revision)
         .put("players", JSONArray(players.map { it.json() })).put("result", result)
@@ -86,6 +97,8 @@ internal data class WatchSnapshot(
         .put("undo", undo?.json()).put("redo", redo?.json())
         .put("dismissalRevision", dismissalRevision).put("canFinish", canFinish)
         .put("switchHands", switchHands).put("confirmedActionId", confirmedActionId)
+        .put("target", target).put("recentActionIds", JSONArray(recentActionIds))
+        .put("organizerId", organizerId).put("organizerName", organizerName).put("canTakeOver", canTakeOver)
 
     companion object {
         fun read(data: JSONObject): WatchSnapshot {
@@ -103,6 +116,15 @@ internal data class WatchSnapshot(
                 data.optBoolean("canFinish"),
                 data.optBoolean("switchHands"),
                 if (data.isNull("confirmedActionId")) null else data.uuid("confirmedActionId"),
+                if (data.isNull("target")) null else data.getInt("target").also { require(it > 0) },
+                data.optJSONArray("recentActionIds")?.let { ids ->
+                    List(ids.length()) { index ->
+                        ids.getString(index).also { require(UUID.fromString(it).toString() == it) }
+                    }
+                }.orEmpty(),
+                if (data.isNull("organizerId")) null else data.uuid("organizerId"),
+                if (data.isNull("organizerName")) null else data.getString("organizerName"),
+                data.optBoolean("canTakeOver"),
             )
         }
     }

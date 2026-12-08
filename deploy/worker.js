@@ -3,6 +3,7 @@ import { avatarHostname, fetchAvatar } from "./avatar-gateway.js";
 import { CompetitionEventRelay } from "./competition-events.js";
 import { d1Hostname, fetchD1 } from "./d1-gateway.js";
 import { fetchPrivateSite } from "./private-site.js";
+import { fetchPush, pushHostname } from "./push-gateway.js";
 import { fetchSpeech, speechHostname } from "./speech-gateway.js";
 
 const PORT = 8080;
@@ -24,6 +25,12 @@ export class AvatarGateway extends WorkerEntrypoint {
 export class SpeechGateway extends WorkerEntrypoint {
   fetch(request) {
     return fetchSpeech(request, this.env.AI);
+  }
+}
+
+export class PushGateway extends WorkerEntrypoint {
+  fetch(request) {
+    return fetchPush(request, this.env);
   }
 }
 
@@ -85,6 +92,10 @@ export class PingPong extends DurableObject {
       speechHostname,
       this.ctx.exports.SpeechGateway,
     );
+    await container.interceptOutboundHttp(
+      pushHostname,
+      this.ctx.exports.PushGateway,
+    );
     // TODO - check blue/green rollout options
     const info = await container.inspect();
     if (info?.image && info.image !== container.images.base) {
@@ -100,6 +111,7 @@ export class PingPong extends DurableObject {
             "APPLICATION_SESSION_KEY_ID",
             "APPLICATION_SESSION_KEYS",
             "APPLICATION_SESSION_RECOVERY_KEY",
+            "VAPID_PUBLIC_KEY",
           ].flatMap((name) =>
             typeof this.env[name] === "string" ? [[name, this.env[name]]] : [],
           ),
