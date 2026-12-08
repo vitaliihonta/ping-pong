@@ -199,6 +199,7 @@ make start                # production-style API server
 make d1-migrate-local    # apply D1 migrations to local storage
 make d1-migrate-remote   # apply D1 migrations to the configured remote DB
 make deploy-worker       # deploy Worker and container
+make release-tag          # create and push a timestamped version tag
 make android-build        # phone and Wear OS debug APKs
 make android-release      # timestamped phone and Wear OS release APKs
 make android-release-desktop  # build release APKs and copy them to Desktop
@@ -234,7 +235,7 @@ Create an `android-release` GitHub environment restricted to version tags (`v*`)
 | `ANDROID_KEYSTORE_BASE64`    | Base64-encoded Android release keystore                                                                                                                               |
 | `ANDROID_SIGNING_PROPERTIES` | Contents of the Gradle signing properties file without `storeFile`. Include `storePassword` and `keyAlias`, plus `keyPassword` if it differs from the store password. |
 
-Before tagging a release, update `versionName` and increment `versionCode` in both Gradle modules. Use the same keystore and key for every release so existing installs can upgrade and the phone and watch can communicate. Pushing a version tag such as `v0.1.0` on a commit in `main` starts the [Android release workflow](.github/workflows/android-release.yml). It builds both signed APKs and attaches them with the license to a draft [GitHub Release](https://github.com/vitaliihonta/ping-pong/releases). Review the draft and publish it when ready.
+Before tagging a release, update `versionName` and increment `versionCode` in both Gradle modules. Use the same keystore and key for every release so existing installs can upgrade and the phone and watch can communicate. Check out the release commit from `main` and run `make release-tag`. It tags the current commit using local time in `vYYYY-MM-DD-HH-MM` format, such as `v2026-12-08-14-35`, and pushes the tag to `origin`. This starts the [Android release workflow](.github/workflows/android-release.yml), which builds both signed APKs and attaches them with the license to a draft [GitHub Release](https://github.com/vitaliihonta/ping-pong/releases). Review the draft and publish it when ready.
 
 ## License
 

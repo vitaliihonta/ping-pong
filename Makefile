@@ -1,4 +1,4 @@
-.PHONY: help install dev check test build start d1-migrate-local d1-migrate-remote deploy-worker android-build android-release android-release-desktop android-mobile-lint android-wear-lint emulator-setup emulator-start emulator-install
+.PHONY: help install dev check test build start d1-migrate-local d1-migrate-remote deploy-worker release-tag android-build android-release android-release-desktop android-mobile-lint android-wear-lint emulator-setup emulator-start emulator-install
 
 android_sdk = $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(firstword $(wildcard $(HOME)/Library/Android/sdk /opt/homebrew/share/android-commandlinetools $(HOME)/Android/Sdk)))
 android_gradle = cd apps/android && JAVA_HOME="$$(./jdk-home)" && export JAVA_HOME && ./gradlew
@@ -17,6 +17,7 @@ help:
 	  'd1-migrate-local     Apply pending D1 migrations locally' \
 	  'd1-migrate-remote    Apply pending D1 migrations to configured remote DB' \
 	  'deploy-worker        Deploy the Worker and container' \
+	  'release-tag          Create and push a timestamped version tag' \
 	  'android-build        Build phone and Wear OS debug APKs' \
 	  'android-release      Build timestamped phone and Wear OS release APKs' \
 	  'android-release-desktop  Build release APKs and copy them to Desktop' \
@@ -52,6 +53,12 @@ d1-migrate-remote:
 
 deploy-worker:
 	npx wrangler@4.171.1 deploy
+
+release-tag:
+	@set -e; \
+	  tag="v$$(date +%Y-%m-%d-%H-%M)"; \
+	  git tag -a "$$tag" -m "$$tag"; \
+	  git push origin "refs/tags/$$tag"
 
 android-build android-release android-mobile-lint android-wear-lint: export ANDROID_HOME := $(android_sdk)
 
