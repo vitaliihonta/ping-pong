@@ -1,6 +1,14 @@
 {
   "name": "ping-pong",
   "main": "deploy/worker.js",
+  "build": {
+    "command": "npm run build:about -w @ping-pong/web",
+    "watch_dir": ["apps/web/about.html", "apps/web/src"]
+  },
+  "assets": {
+    "directory": "./apps/web/dist-about",
+    "html_handling": "drop-trailing-slash"
+  },
   "compatibility_date": "2026-12-03",
   "workers_dev": false,
   "preview_urls": false,

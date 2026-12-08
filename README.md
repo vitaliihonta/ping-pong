@@ -13,7 +13,7 @@ Open-source table tennis scoring and competition tracking for web, Android, and 
 
 Create a competition, invite players, and follow live scores on your phone or in a browser. Use a paired Wear OS watch to keep score at the table, with touch controls or voice commands. Game history supports scoring corrections and rematches.
 
-The [hosted instance](https://ping-pong.vhonta.dev) is invitation-only through Cloudflare Access. See [local development](#backend-and-web) and [self-hosting](#private-cloudflare-deployment) to run your own instance.
+See the [public showcase](https://ping-pong.vhonta.dev/about) for screenshots and features. Playing on the hosted instance requires a Cloudflare Access invitation. See [local development](#backend-and-web) and [self-hosting](#private-cloudflare-deployment) to run your own instance.
 
 | Path                                         | Project                                                                                          |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -127,6 +127,22 @@ origin and its Access application available for legacy clients.
 
 To roll back the client rollout, use the existing Access origin and Android
 build while keeping the additive D1 migrations in place.
+
+### Publish the public showcase
+
+Wrangler builds `/about` and its images and stylesheet as Worker Static Assets.
+The **Open Ping Pong** button opens the app at `/`.
+
+If a Cloudflare Access application covers the whole hostname, make only
+`/about` and `/about-assets/*` public. Use public path overrides or
+path-specific Access applications with a Bypass policy for those two paths.
+Keep the existing Allow policy for sign-in.
+[Cloudflare Access application paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)
+
+After deployment, open `/about` in a signed-out browser and confirm the page
+and all screenshots load. Follow **Open Ping Pong** and verify that an
+invited player can sign in and a non-invited player cannot play. Then update
+the GitHub repository’s **Website** field to point to `/about`.
 
 ### Configure D1 for the container
 

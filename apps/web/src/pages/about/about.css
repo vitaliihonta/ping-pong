@@ -1,0 +1,157 @@
+@import "../../app/styles.css";
+
+.about-wrap {
+  width: min(100% - 2 * var(--uchiha-space-large), 74rem);
+  margin-inline: auto;
+}
+
+.about-bar {
+  display: flex;
+  min-height: 4.25rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.about-brand {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.about-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 4.75rem);
+  padding-block: clamp(3rem, 8vw, 6.5rem) 3.75rem;
+}
+
+.about-intro h1 {
+  max-width: 10ch;
+  font-size: clamp(2.75rem, 5.2vw, 4.65rem);
+  font-weight: 750;
+  letter-spacing: -0.055em;
+  line-height: 1.02;
+}
+
+.about-intro > p {
+  max-width: 33ch;
+  margin-top: 1.2rem;
+  font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+  line-height: 1.55;
+}
+
+.about-entry {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  margin-top: 1.65rem;
+}
+
+.about-entry p,
+.about-match figcaption,
+.about-feature-copy p {
+  color: var(--uchiha-muted-text);
+}
+
+.about-entry p,
+.about-match figcaption {
+  font-size: 0.875rem;
+}
+
+.about-match {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(6.5rem, 13vw, 11rem);
+  align-items: end;
+}
+
+.about-browser,
+.about-phone {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--uchiha-border);
+  border-radius: var(--uchiha-radius-card);
+}
+
+.about-match .about-browser {
+  grid-area: 1 / 1 / 2 / 3;
+  width: 90%;
+  box-shadow: 0 1rem 2rem
+    color-mix(in srgb, var(--uchiha-header) 11%, transparent);
+}
+
+.about-watch {
+  z-index: 1;
+  grid-area: 1 / 2;
+  width: 100%;
+  height: auto;
+  margin-bottom: -0.9rem;
+  border: 0.35rem solid var(--uchiha-header);
+  border-radius: 50%;
+  box-shadow: 0 0.75rem 1.5rem
+    color-mix(in srgb, var(--uchiha-header) 22%, transparent);
+}
+
+.about-match figcaption {
+  grid-column: 1 / -1;
+  margin-top: 1.35rem;
+}
+
+.about-features {
+  padding-bottom: 4rem;
+}
+
+.about-features h2 {
+  margin-bottom: var(--uchiha-space-large);
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.about-feature-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  gap: var(--uchiha-space-large);
+}
+
+.about-feature {
+  display: grid;
+  align-content: start;
+  gap: var(--uchiha-space-large);
+  overflow: hidden;
+}
+
+.about-feature h3 {
+  margin-bottom: 0.45rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.about-feature-copy p {
+  line-height: 1.55;
+}
+
+.about-phone-feature {
+  grid-template-columns: minmax(0, 1fr) clamp(7rem, 14vw, 11.5rem);
+  align-content: center;
+  align-items: center;
+}
+
+@media (max-width: 52rem) {
+  .about-hero,
+  .about-feature-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .about-hero {
+    padding-block: 3rem;
+  }
+
+  .about-match {
+    max-width: 45rem;
+  }
+}
