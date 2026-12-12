@@ -269,3 +269,11 @@ test("app routes include the installable shell and push subscriptions", () => {
     "protected",
   );
 });
+
+test("the stats shell and reads work with application sessions", () => {
+  assert.equal(applicationRouteAllowed("/stats", "GET"), "shell");
+  for (const path of ["/api/stats/opponents", "/api/stats/head-to-head"]) {
+    assert.equal(applicationRouteAllowed(path, "GET"), "protected");
+    assert.equal(applicationRouteAllowed(path, "POST"), undefined);
+  }
+});
