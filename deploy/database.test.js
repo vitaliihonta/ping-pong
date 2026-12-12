@@ -16,8 +16,10 @@ import {
   assertGameHistory,
   checkGameHistoryApi,
 } from "./game-history.test-support.js";
+import { fetchPrivateSite } from "./private-site.js";
 import { pushHostname } from "./push-gateway.js";
 import { fetchSpeech, speechHostname } from "./speech-gateway.js";
+import { createAnalyticsFixture } from "./stats.test-support.js";
 
 function executeLocally(database, query) {
   return executeD1(query, async (url, options) => {
@@ -561,6 +563,7 @@ test("NestJS player and competition API persists and authorizes requests through
 
   const fetchHttp = fetch;
   const pushes = [];
+  let d1Reads = 0;
   const previousVapidKey = process.env.VAPID_PUBLIC_KEY;
   process.env.VAPID_PUBLIC_KEY = "test-public-key";
   t.after(() => {
@@ -621,6 +624,7 @@ test("NestJS player and competition API persists and authorizes requests through
         url,
       ),
     );
+    d1Reads++;
     return fetchD1(new Request(url, options), database);
   });
 
@@ -1215,6 +1219,158 @@ test("NestJS player and competition API persists and authorizes requests through
   );
   const undone = await request(`${voice}/save`, { email: alex, data: undo });
   assert.equal(undone.players.find(({ id }) => id === samId).score, 0);
+
+  await t.test(
+    "head-to-head analytics scope the effective history to the signed-in pair",
+    async () => {
+      const fixture = await createAnalyticsFixture(request, database);
+      const { maya, alex, june, lee, comeback, reverse, lastPointAt } = fixture;
+      const origin = "https://analytics.example.test";
+      const env = {
+        PING_PONG: {
+          getByName: () => ({
+            fetch: (incoming) => {
+              const url = new URL(incoming.url);
+              return fetchHttp(
+                new Request(appUrl + url.pathname + url.search, incoming),
+              );
+            },
+          }),
+        },
+      };
+      const stats = (opponent, zone = "America/Los_Angeles") =>
+        `stats/head-to-head?${new URLSearchParams({ opponentId: opponent.id, timeZone: zone })}`;
+      async function read(path, email) {
+        const response = await fetchPrivateSite(
+          new Request(`${origin}/api/${path}`),
+          env,
+          {
+            access: { getIdentity: () => email && { email } },
+          },
+        );
+        assert.equal(response.status, 200);
+        return response.json();
+      }
+
+      const readsBeforeUnauthenticated = d1Reads;
+      await request(stats(alex), {
+        status: 401,
+        code: "AUTHENTICATION_REQUIRED",
+      });
+      assert.equal(d1Reads, readsBeforeUnauthenticated);
+
+      const readsBeforeUnregistered = d1Reads;
+      await request(stats(alex), {
+        email: "unregistered@analytics.example.test",
+        status: 403,
+        code: "REGISTRATION_REQUIRED",
+      });
+      assert.equal(d1Reads - readsBeforeUnregistered, 1);
+      const blocked = await fetchPrivateSite(
+        new Request(`${origin}/api/${stats(alex)}`),
+        env,
+        {},
+      );
+      assert.equal(blocked.status, 403);
+      assert.deepEqual(await read("stats/opponents", maya.email), {
+        opponents: [alex, june].map(({ id, displayName }) => ({
+          id,
+          displayName,
+        })),
+      });
+
+      const empty = await read(stats(lee, "invalid"), maya.email);
+      assert.equal(empty.timeZone, "UTC");
+      assert.equal(empty.excludedGames, 0);
+      assert.equal(empty.record.games, 0);
+      assert.deepEqual(empty.games, []);
+      assert.deepEqual(empty.record.pointShare, { v: null, o: null });
+      assert.equal(JSON.stringify(empty).includes(lee.id), false);
+
+      const readsBefore = d1Reads;
+      const data = await read(stats(alex), maya.email);
+      assert.equal(d1Reads - readsBefore, 2); // Resolve the player, then read the pair's history.
+      assert.equal(data.timeZone, "America/Los_Angeles");
+      assert.equal(data.excludedGames, 2);
+      assert.deepEqual(data.record.wins, { v: 1, o: 1 });
+      assert.deepEqual(data.record.points, { v: 13, o: 22 });
+      assert.deepEqual(data.record.pointShare, { v: null, o: null });
+      assert.deepEqual(data.form, [
+        { gameId: reverse.id, winner: "o" },
+        { gameId: comeback.id, winner: "v" },
+      ]);
+      assert.deepEqual(data.trends.weeks, [
+        {
+          period: "2026-W01",
+          games: 2,
+          wins: { v: 1, o: 1 },
+          points: { v: 13, o: 22 },
+        },
+      ]);
+      assert.deepEqual(data.comebacks.v, {
+        count: 1,
+        biggest: { gameId: comeback.id, points: 4 },
+      });
+      assert.deepEqual(data.decisive, {
+        deuceWins: { v: 1, o: 0 },
+        gamePoints: {
+          v: { opportunities: 2, converted: 1, saved: 1, conversionRate: null },
+          o: { opportunities: 2, converted: 1, saved: 1, conversionRate: null },
+        },
+      });
+      const [newest, corrected] = data.games;
+      assert.equal(newest.id, reverse.id);
+      assert.equal(corrected.id, comeback.id);
+      assert.equal(corrected.progression.length, 24);
+      assert.deepEqual(corrected.progression[4], {
+        index: 5,
+        vScore: 1,
+        oScore: 4,
+        diff: -3,
+        at: "2026-01-05T00:05:41.000Z",
+      });
+      assert.deepEqual(corrected.progression.at(-1), {
+        index: 24,
+        vScore: 13,
+        oScore: 11,
+        diff: 2,
+        at: lastPointAt,
+      });
+      assert.equal(corrected.turningPoint, 23);
+      assert.equal(corrected.durationMs, 460000);
+      assert.equal(corrected.medianIntervalMs, 10000);
+      assert.equal(corrected.meanIntervalMs, 10000);
+      const reversedView = await read(stats(maya), alex.email);
+      assert.deepEqual(reversedView.record.points, { v: 22, o: 13 });
+
+      const secondCompetition = await fixture.addMoreGames();
+      const sessionOrigin = "https://app-analytics.example.test";
+      const { session, player, expiresAt } = await bootstrap.bootstrap(
+        maya.email,
+      );
+      const { token } = issueAccessToken(
+        { id: session, playerId: player.id, expiresAt },
+        now,
+      );
+      const browserResponse = await fetchPrivateSite(
+        new Request(`${sessionOrigin}/api/${stats(alex)}`, {
+          headers: { Cookie: `__Host-ping-pong-access=${token}` },
+        }),
+        { ...env, APPLICATION_SESSION_ORIGIN: sessionOrigin },
+        {},
+      );
+      assert.equal(browserResponse.status, 200);
+      const all = await browserResponse.json();
+      assert.equal(all.record.games, 5);
+      assert.deepEqual(all.record.pointShare, { v: 35 / 68, o: 33 / 68 });
+      assert.equal(
+        all.games.filter(
+          ({ competitionId }) => competitionId === secondCompetition,
+        ).length,
+        3,
+      );
+    },
+  );
 });
 
 test("the private D1 batch validates requests and rolls back a failed batch", async (t) => {
