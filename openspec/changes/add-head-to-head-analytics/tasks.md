@@ -1,6 +1,6 @@
 ## 1. NestJS and D1
 
-- [x] 1.1 Add authorized opponent and pair reads using a single D1 query per request.
+- [x] 1.1 Resolve the registered viewer before reading opponents or pair history in one analytics query.
 - [x] 1.2 Reuse correction replay and add pure metric functions and unit fixtures for all metric groups.
 - [x] 1.3 Verify the analytics API, authentication, and pair boundaries against local D1.
 

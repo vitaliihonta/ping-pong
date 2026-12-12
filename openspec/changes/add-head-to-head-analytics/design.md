@@ -8,9 +8,9 @@ The active Wear voice and live scoreboard change concerns scoring interactions, 
 
 ## Decisions
 
-### Resolve the viewer and pair in a single read
+### Resolve the viewer before reading analytics
 
-In `apps/backend`, the stats controller uses the existing verified application identity. The stats DAO compiles SQL via Kysely and uses the private Worker D1 gateway. Each route resolves the registered viewer and selects its data in one statement. The opponent list joins only opponents from finished games. The detail read selects both player orders of the exact pair, and joins correction commands and their original effects only for finished games. The presence of a registered viewer is preserved when there are zero matching games. Missing authentication and registration use existing API errors. Unshared opponent IDs return empty analytics without disclosing the player's profile. Read failures use the usual API error and retry UI.
+In `apps/backend`, the stats controller forwards the verified application identity to the stats service. The service calls `PlayersService.require` to resolve the registered viewer, then passes the player ID to the stats DAO. Each analytics read uses one Kysely statement through the private Worker D1 gateway. The opponent list joins only opponents from finished games. The detail read selects both player orders of the exact pair and joins correction commands and their original effects only for finished games. Missing authentication and registration use existing API errors. Unshared opponent IDs return empty analytics without disclosing the player's profile. Read failures use the usual API error and retry UI.
 
 The data contract adds `GET /api/stats/opponents` for opponent IDs and display names and `GET /api/stats/head-to-head?opponentId=<uuid>&timeZone=<IANA>` for pair aggregates and progression. The latter includes the resolved time zone and returns null for rates or timings without sufficient observations. A pair with unfinished games receives the excluded count even when there are zero finished games.
 

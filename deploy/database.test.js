@@ -1252,15 +1252,20 @@ test("NestJS player and competition API persists and authorizes requests through
         return response.json();
       }
 
+      const readsBeforeUnauthenticated = d1Reads;
       await request(stats(alex), {
         status: 401,
         code: "AUTHENTICATION_REQUIRED",
       });
+      assert.equal(d1Reads, readsBeforeUnauthenticated);
+
+      const readsBeforeUnregistered = d1Reads;
       await request(stats(alex), {
         email: "unregistered@analytics.example.test",
         status: 403,
         code: "REGISTRATION_REQUIRED",
       });
+      assert.equal(d1Reads - readsBeforeUnregistered, 1);
       const blocked = await fetchPrivateSite(
         new Request(`${origin}/api/${stats(alex)}`),
         env,
@@ -1284,7 +1289,7 @@ test("NestJS player and competition API persists and authorizes requests through
 
       const readsBefore = d1Reads;
       const data = await read(stats(alex), maya.email);
-      assert.equal(d1Reads - readsBefore, 1);
+      assert.equal(d1Reads - readsBefore, 2); // Resolve the player, then read the pair's history.
       assert.equal(data.timeZone, "America/Los_Angeles");
       assert.equal(data.excludedGames, 2);
       assert.deepEqual(data.record.wins, { v: 1, o: 1 });

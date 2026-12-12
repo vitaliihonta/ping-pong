@@ -1,35 +1,24 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { apiError } from "../api-errors.ts";
-import { verifiedEmail } from "../identity.ts";
+import { PlayersService } from "../players/players.service.ts";
 import { effectiveRallies, type FinishedGame } from "./game-metrics.ts";
 import { headToHead } from "./head-to-head.ts";
 import { StatsDao } from "./persistence/stats.dao.ts";
 
-function requireViewer(rows: readonly { viewer_id: string }[]) {
-  const viewerId = rows[0]?.viewer_id;
-  if (!viewerId) {
-    throw apiError(
-      403,
-      "REGISTRATION_REQUIRED",
-      "Register a player profile to continue.",
-    );
-  }
-  return viewerId;
-}
-
 @Injectable()
 export class StatsService {
-  constructor(@Inject(StatsDao) private readonly dao: StatsDao) {}
+  constructor(
+    @Inject(PlayersService) private readonly players: PlayersService,
+    @Inject(StatsDao) private readonly dao: StatsDao,
+  ) {}
 
   async opponents(identity: string | undefined) {
-    const rows = await this.dao.opponents(verifiedEmail(identity));
-    requireViewer(rows);
+    const viewer = await this.players.require(identity);
+    const rows = await this.dao.opponents(viewer.id);
     return {
-      opponents: rows.flatMap(({ opponent_id, display_name }) =>
-        opponent_id && display_name
-          ? [{ id: opponent_id, displayName: display_name }]
-          : [],
-      ),
+      opponents: rows.map(({ id, display_name }) => ({
+        id,
+        displayName: display_name,
+      })),
     };
   }
 
@@ -38,25 +27,20 @@ export class StatsService {
     opponentId: string,
     timeZone?: string,
   ) {
+    const { id: viewerId } = await this.players.require(identity);
     const opponent = opponentId.toLowerCase();
-    const rows = await this.dao.pairHistory(verifiedEmail(identity), opponent);
-    const viewer = requireViewer(rows);
+    const rows = await this.dao.pairHistory(viewerId, opponent);
     const groups = Map.groupBy(rows, (row) => row.game_id);
     const games: FinishedGame[] = [];
     let excludedGames = 0;
     for (const [id, history] of groups) {
       const [game] = history;
-      if (!id || !game) continue;
+      if (!game) continue;
       if (game.status !== "finished") {
         excludedGames++;
         continue;
       }
-      if (
-        !game.competition_id ||
-        !game.target ||
-        !game.created_at ||
-        (game.winner_id !== viewer && game.winner_id !== opponent)
-      ) {
+      if (game.winner_id !== viewerId && game.winner_id !== opponent) {
         throw new Error("Invalid finished game in analytics");
       }
       const commands = history.map((row) => {
@@ -76,8 +60,8 @@ export class StatsService {
         competitionId: game.competition_id,
         target: game.target,
         createdAt: game.created_at,
-        winner: game.winner_id === viewer ? "v" : "o",
-        rallies: effectiveRallies(commands, viewer, opponent),
+        winner: game.winner_id === viewerId ? "v" : "o",
+        rallies: effectiveRallies(commands, viewerId, opponent),
       });
     }
     return { ...headToHead(games, timeZone), excludedGames };
